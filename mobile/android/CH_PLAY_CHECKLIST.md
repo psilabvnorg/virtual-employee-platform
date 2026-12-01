@@ -1,4 +1,4 @@
-# Google Play Store Submission Checklist — Doc Vault (`com.psi.docvault`)
+# Google Play Store Submission Checklist — Doc Vault (`com.psilab.docvault`)
 
 ---
 
@@ -46,7 +46,7 @@
 - [x] `compileSdkVersion = 36` ✅
 - [x] `minSdkVersion = 24` (Android 7.0) ✅
 - [x] `versionCode = 1`, `versionName = "1.0"` set in `app/build.gradle` ✅
-- [x] Package ID `com.psi.docvault` set ✅
+- [x] Package ID `com.psilab.docvault` set ✅
 - [x] Google OAuth redirect scheme registered in `AndroidManifest.xml` ✅
 
 ### App Signing (Release Keystore)
@@ -74,7 +74,7 @@
   ```bash
   keytool -list -v -keystore docvault-release.jks -alias docvault
   ```
-  Copy the SHA-256 fingerprint → go to Google Cloud Console → your OAuth project → Credentials → Android OAuth client → paste the fingerprint + package name `com.psi.docvault`.
+  Copy the SHA-256 fingerprint → go to Google Cloud Console → your OAuth project → Credentials → Android OAuth client → paste the fingerprint + package name `com.psilab.docvault`.
 
 ### Permissions
 - [x] `INTERNET` declared in `AndroidManifest.xml` ✅
@@ -94,7 +94,7 @@
 
 ## Google Play Console — Store Listing Metadata
 
-- [ ] TODO: **App name**: `Doc Vault` — verify not already taken on Play Store
+- [ ] TODO: **App name**: `Doc Vault PsiLab` — verify not already taken on Play Store
 - [ ] TODO: **Short description** (80 chars max):
   ```
   Scan documents & save them directly to your Google Drive.
@@ -258,7 +258,7 @@ Copy the `SHA256:` fingerprint line.
 1. Go to **console.cloud.google.com** → select your project
 2. APIs & Services → Credentials
 3. Click your existing **Android OAuth 2.0 Client** (or create one)
-4. Add package name: `com.psi.docvault`
+4. Add package name: `com.psilab.docvault`
 5. Add SHA-256 fingerprint: paste from above
 6. Save
 
