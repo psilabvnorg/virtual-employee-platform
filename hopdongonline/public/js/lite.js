@@ -18,6 +18,17 @@ const LITE_PROFILE_KEY = 'hdo-lite-profile';
 const LITE_TOKEN_KEY = 'hdo-lite-token'; // sessionStorage: access token ~1 giờ
 const LITE_ROOT_KEY = 'hdo-lite-root';
 const LITE_CONNECTED_KEY = 'hdo-lite-drive';
+const LITE_CLIENT_KEY = 'hdo-lite-client-id';
+// OAuth Client ID (loại Web application): trong public/js/config.js, hoặc nhập ở trang Thiết lập (lưu trên trình
+// duyệt này) — không phải sửa code / deploy lại. Client ID không phải bí mật.
+function liteClientId() {
+  if (HDO_CONFIG.googleClientId) return HDO_CONFIG.googleClientId;
+  try {
+    return localStorage.getItem(LITE_CLIENT_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 const LITE_DEPARTMENTS = ['Ban Giám đốc', 'Kinh doanh', 'Nhân sự', 'Kế toán', 'Hành chính', 'Pháp chế', 'Kỹ thuật - Xưởng'];
 const LITE_CATEGORIES = ['Lao động', 'Mua bán', 'Dịch vụ', 'Cho thuê xe', 'Thuê xe', 'Mua bán xe', 'Sửa chữa - bảo dưỡng xe', 'Vận chuyển hàng hoá', 'Thuê tài sản', 'Bảo mật', 'Khác'];
 
@@ -82,8 +93,9 @@ async function liteApi(method, url, body) {
   if (is('GET', /^\/gdrive$/)) {
     const root = storeGet(localStorage, LITE_ROOT_KEY);
     return {
-      configured: Boolean(HDO_CONFIG.googleClientId),
-      connected: Boolean(HDO_CONFIG.googleClientId && localStorage.getItem(LITE_CONNECTED_KEY)),
+      configured: Boolean(liteClientId()),
+      clientIdSource: HDO_CONFIG.googleClientId ? 'config' : liteClientId() ? 'browser' : null,
+      connected: Boolean(liteClientId() && localStorage.getItem(LITE_CONNECTED_KEY)),
       rootName: root ? root.name : DocVault.DEFAULT_ROOT_NAME,
       rootUrl: root ? root.url : '',
     };
@@ -109,7 +121,7 @@ function gisRequest(prompt) {
     () =>
       new Promise((resolve, reject) => {
         const client = google.accounts.oauth2.initTokenClient({
-          client_id: HDO_CONFIG.googleClientId,
+          client_id: liteClientId(),
           scope: 'https://www.googleapis.com/auth/drive.file',
           prompt,
           callback: (r) => (r && r.access_token ? resolve(r) : reject(new Error((r && (r.error_description || r.error)) || 'Google từ chối cấp quyền.'))),
@@ -123,7 +135,7 @@ function gisRequest(prompt) {
 
 /** Token + thư mục gốc cho dvDrive(). interactive=false: chỉ dùng token đang có, không mở cửa sổ Google. */
 async function liteDriveSession(force = false, interactive = true) {
-  if (!HDO_CONFIG.googleClientId) throw new Error('Chưa cấu hình Google Client ID (public/js/config.js). Xem DEPLOY.md.');
+  if (!liteClientId()) throw new Error('Chưa có Google Client ID. Hãy nhập ở trang Thiết lập.');
   let tok = storeGet(sessionStorage, LITE_TOKEN_KEY);
   if (force || !tok || tok.exp < Date.now() + 60_000) {
     if (!interactive) throw new Error('Chưa đăng nhập Google Drive.');
@@ -139,7 +151,7 @@ async function liteDriveSession(force = false, interactive = true) {
     const d = DocVault.createDrive({ getToken: () => tok.token, apiBase });
     if (!root || !(await d.alive(root.id))) {
       const f = await d.ensureRoot(DocVault.DEFAULT_ROOT_NAME);
-      root = { id: f.id, name: f.name, url: `https://drive.google.com/drive/folders/${f.id}` };
+      root = { id: f.id, name: f.name || DocVault.DEFAULT_ROOT_NAME, url: `https://drive.google.com/drive/folders/${f.id}` };
       storeSet(localStorage, LITE_ROOT_KEY, root);
     }
     lite.rootChecked = true;
@@ -182,9 +194,8 @@ async function viewLiteSettings(root) {
   const drive = await api('GET', '/gdrive');
   root.innerHTML = `
     <div class="page-h"><div><h1>Thiết lập</h1><div class="sub">Bản dùng không cần tài khoản: hồ sơ công ty được lưu trên trình duyệt này và tự điền vào bên A/B của hợp đồng.</div></div></div>
-    <form data-el="profile">
-      <div class="grid cols-2" style="align-items:start">
-        <div class="card" style="margin:0"><h2>Hồ sơ công ty</h2>
+    <div class="grid cols-2" style="align-items:start">
+      <form class="card" style="margin:0" data-el="profile"><h2>Hồ sơ công ty</h2>
           <label class="f"><span>Tên công ty / tổ chức</span><input type="text" name="company_name" maxlength="200" value="${esc(me.company_name)}"></label>
           <label class="f"><span>Địa chỉ</span><input type="text" name="company_address" maxlength="300" value="${esc(me.company_address)}"></label>
           <div class="row">
@@ -196,10 +207,9 @@ async function viewLiteSettings(root) {
             <label class="f"><span>Chức vụ</span><input type="text" name="rep_title" maxlength="100" value="${esc(me.rep_title)}" placeholder="Giám đốc"></label>
           </div>
           <div class="form-foot"><button class="btn primary" type="submit">Lưu hồ sơ</button></div>
-        </div>
-        <div class="card" style="margin:0" data-el="drive"></div>
-      </div>
-    </form>`;
+      </form>
+      <div class="card" style="margin:0" data-el="drive"></div>
+    </div>`;
 
   $('[data-el=profile]', root).onsubmit = (e) => {
     e.preventDefault();
@@ -210,19 +220,20 @@ async function viewLiteSettings(root) {
     });
   };
 
+  // Người dùng chỉ cần đăng nhập Google; thiết lập Client ID nằm ở trang Quản trị.
   const renderDrive = (d) => {
     const box = $('[data-el=drive]', root);
     box.innerHTML = `<h2>Google Drive</h2>
       <div class="key-status ${d.connected ? 'on' : ''}"><span class="dot"></span><div>${d.connected ? `Đã kết nối — thư mục gốc <b>${esc(d.rootName)}</b>` : 'Chưa kết nối'}</div></div>
       ${
-        d.configured
-          ? d.connected
+        !d.configured
+          ? `<div class="banner warn small">Chưa thiết lập kết nối Google cho trang này. Quản trị viên cần làm một lần ở trang <a href="#/admin">Quản trị</a>.</div>`
+          : d.connected
             ? `<div class="actions">${d.rootUrl ? `<a class="btn sm" href="${esc(d.rootUrl)}" target="_blank" rel="noopener">Mở thư mục trên Drive</a>` : ''}<button class="btn sm danger" type="button" data-act="disconnect">Ngắt kết nối</button></div>`
             : '<button class="btn google" type="button" data-act="connect"><span class="g-logo">G</span>Đăng nhập với Google</button>'
-          : '<div class="banner warn small">Chưa cấu hình Google Client ID trong <code>public/js/config.js</code>. Xem hướng dẫn trong DEPLOY.md.</div>'
       }
-      <p class="small muted" style="margin:12px 0 0">Hợp đồng và tài liệu được lưu dạng PDF vào thư mục <b>${esc(d.rootName)}</b> trên Drive của bạn, dùng chung với app <b>Doc Vault</b>:
-        <code>Hop_dong_va_hoa_don/năm/quý/yyyymmdd_tên-type-loại.pdf</code>. Phần mềm chỉ thấy tệp do chính nó tạo (quyền <code>drive.file</code>).</p>`;
+      <p class="small muted" style="margin:12px 0 0">Hợp đồng và tài liệu được lưu dạng PDF vào thư mục <b>${esc(d.rootName)}</b> trên Google Drive của bạn, dùng chung với app <b>Doc Vault</b> trên điện thoại.
+        Phần mềm chỉ thấy tệp do chính nó tạo, không đọc được tài liệu khác trong Drive.</p>`;
     const on = (name, fn) => {
       const b = $(`[data-act=${name}]`, box);
       if (b) b.onclick = () => busy(b, fn);
@@ -240,6 +251,70 @@ async function viewLiteSettings(root) {
     });
   };
   renderDrive(drive);
+}
+
+// ---------- Quản trị (bản lite): thiết lập kết nối Google cho trang web ----------
+async function viewLiteAdmin(root) {
+  const render = async () => {
+    const d = await api('GET', '/gdrive');
+    const id = liteClientId();
+    root.innerHTML = `
+      <div class="page-h"><div><h1>Quản trị</h1><div class="sub">Thiết lập một lần cho trang web. Người dùng chỉ cần bấm “Đăng nhập với Google” ở trang Thiết lập.</div></div></div>
+      <div class="grid cols-2" style="align-items:start">
+        <div class="card" style="margin:0"><h2>Kết nối Google (OAuth Client ID)</h2>
+          <div class="key-status ${id ? 'on' : ''}"><span class="dot"></span><div>${
+            id
+              ? `Đã thiết lập: <code>${esc(id.length > 40 ? `${id.slice(0, 36)}…` : id)}</code><br><span class="small muted">${
+                  d.clientIdSource === 'config' ? 'Trong public/js/config.js — áp dụng cho mọi máy.' : 'Lưu trên trình duyệt này — máy khác phải nhập lại, hoặc ghi vào public/js/config.js.'
+                }</span>`
+              : 'Chưa thiết lập — người dùng chưa đăng nhập Google được.'
+          }</div></div>
+          ${
+            d.clientIdSource === 'config'
+              ? '<p class="small muted" style="margin:0">Muốn đổi Client ID thì sửa <code>googleClientId</code> trong <code>public/js/config.js</code> rồi deploy lại.</p>'
+              : `<form data-el="client-form" class="key-row">
+                  <input type="text" name="client_id" value="${esc(id)}" placeholder="xxxxxxxx.apps.googleusercontent.com" spellcheck="false" autocomplete="off" required>
+                  <button class="btn primary" type="submit">${id ? 'Lưu' : 'Lưu Client ID'}</button>
+                  ${id ? '<button class="btn danger" type="button" data-act="clear-client">Xoá</button>' : ''}
+                </form>`
+          }
+        </div>
+        <div class="card" style="margin:0"><h2>Cách lấy Client ID (khoảng 3 phút)</h2>
+          <ol class="guide small">
+            <li>Mở <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Google Cloud → Clients</a> và chọn <b>đúng project</b> chứa OAuth client của app Doc Vault (mobile). Chung project thì web và app mới thấy file của nhau.</li>
+            <li>Bật <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> nếu chưa bật.</li>
+            <li><b>Create client</b> → loại <b>Web application</b>. Ở <b>Authorized JavaScript origins</b> thêm đúng địa chỉ:
+              <div class="linkbox" style="margin:6px 0"><input type="text" readonly value="${esc(location.origin)}"><button class="btn sm" type="button" data-act="copy-origin">Chép</button></div>
+              Có thêm domain khác (vd. <code>https://psihub.me</code>) thì thêm cả domain đó. Không cần redirect URI, không cần Client Secret.</li>
+            <li>Nếu <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">OAuth consent screen</a> đang ở chế độ <b>Testing</b>: thêm Gmail của người dùng vào <b>Test users</b>, hoặc bấm <b>Publish app</b>. Scope chỉ cần <code>.../auth/drive.file</code>.</li>
+            <li>Bấm <b>Create</b>, chép <b>Client ID</b> dán vào ô bên trái. Client mới tạo có thể cần vài phút trước khi đăng nhập được.</li>
+          </ol>
+        </div>
+      </div>`;
+    const on = (name, fn) => {
+      const b = $(`[data-act=${name}]`, root);
+      if (b) b.onclick = () => busy(b, fn);
+    };
+    on('copy-origin', async () => copyText(location.origin));
+    on('clear-client', async () => {
+      if (!confirm('Xoá Client ID đã lưu trên trình duyệt này? Kết nối Google Drive hiện tại sẽ bị ngắt.')) return;
+      liteDisconnect();
+      localStorage.removeItem(LITE_CLIENT_KEY);
+      render();
+    });
+    const form = $('[data-el=client-form]', root);
+    if (form)
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const v = form.client_id.value.trim();
+        if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(v)) return toast('Client ID phải kết thúc bằng ".apps.googleusercontent.com".', 'error');
+        if (v !== id) liteDisconnect(); // đổi client: phiên Google cũ không dùng được nữa
+        localStorage.setItem(LITE_CLIENT_KEY, v);
+        toast('Đã lưu Client ID. Người dùng đăng nhập Google ở trang Thiết lập.', 'ok');
+        render();
+      };
+  };
+  await render();
 }
 
 // ---------- hợp đồng → PDF ngay trên trình duyệt ----------

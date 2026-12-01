@@ -126,7 +126,7 @@ function start(port) {
       if (p === '/drive/v3/files' && req.method === 'POST') {
         const meta = JSON.parse(raw.toString());
         const f = add({ name: meta.name, mimeType: meta.mimeType, parents: meta.parents || ['root'], appProperties: meta.appProperties });
-        return json(200, { id: f.id });
+        return json(200, { id: f.id, name: f.name, webViewLink: `https://drive.google.com/drive/folders/${f.id}` });
       }
       if (p === '/upload/drive/v3/files' && req.method === 'POST') {
         const boundary = /boundary=([^;]+)/.exec(req.headers['content-type'])[1];

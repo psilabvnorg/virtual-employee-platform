@@ -31,7 +31,9 @@ async function viewFolders(root, params, query) {
       ${
         HDO.lite && d && d.configured
           ? '<button class="btn google" data-act="connect"><span class="g-logo">G</span>Đăng nhập với Google</button>'
-          : '<a class="btn primary" href="#/settings">Kết nối ở Thiết lập</a>'
+          : HDO.lite
+            ? '<a class="btn primary" href="#/admin">Thiết lập kết nối Google (Quản trị)</a>'
+            : '<a class="btn primary" href="#/settings">Kết nối ở Thiết lập</a>'
       }</div>`);
     const b = $('[data-act=connect]', root);
     if (b) b.onclick = () => busy(b, async () => { await dvSession(true); viewFolders(root, params, query); });
