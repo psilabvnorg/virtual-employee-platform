@@ -1,132 +1,122 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useGoogleAuth, getStoredUser, GoogleUser } from '../hooks/useGoogleAuth';
-import { FolderPicker } from '../components/FolderPicker';
+import { DEFAULT_ROOT_NAME } from 'docvault-core';
+import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogleAuth';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
-import { LOGO_PATH } from '../lib/branding';
+import { AppHeader } from '../components/AppHeader';
+import { TabBar } from '../components/TabBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { GoogleIcon } from '../components/GoogleIcon';
+import { APP_VERSION } from '../lib/branding';
+import { type RootFolder, createRoot, ensureRoot, getStoredRoot, storeRoot } from '../lib/drive';
+import { openExternal } from '../lib/labels';
+import { clearFolderCache } from '../lib/upload';
 
-const FOLDER_KEY = 'doc-vault-root-folder';
 const SHEETS_KEY = 'doc-vault-sheets-enabled';
-
-function isSheetsOn(): boolean {
-  return localStorage.getItem(SHEETS_KEY) === 'true';
-}
-
-export interface FolderConfig { id: string; name: string; }
-
-export function getStoredFolder(): FolderConfig | null {
-  try {
-    const raw = localStorage.getItem(FOLDER_KEY);
-    return raw ? (JSON.parse(raw) as FolderConfig) : null;
-  } catch { return null; }
-}
-
-export function storeFolder(folder: FolderConfig): void {
-  localStorage.setItem(FOLDER_KEY, JSON.stringify(folder));
-}
+const sectionLabel = 'text-xs text-gray-500 uppercase tracking-widest font-mono mb-2';
 
 export default function Settings() {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const [user, setUser] = useState<GoogleUser | null>(getStoredUser);
-  const [folder, setFolder] = useState<FolderConfig | null>(getStoredFolder);
-  const [loginError, setLoginError] = useState('');
-  const [sheetsEnabled, setSheetsEnabled] = useState(isSheetsOn);
+  const [root, setRoot] = useState<RootFolder | null>(getStoredRoot);
+  const [rootBusy, setRootBusy] = useState(false);
+  const [newRootOpen, setNewRootOpen] = useState(false);
+  const [newRootName, setNewRootName] = useState(DEFAULT_ROOT_NAME);
+  const [error, setError] = useState('');
+  const [sheetsEnabled, setSheetsEnabled] = useState(() => localStorage.getItem(SHEETS_KEY) === 'true');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const { queueCount, drainQueue, draining } = useOfflineQueue();
 
-  function toggleSheets() {
-    const next = !sheetsEnabled;
-    setSheetsEnabled(next);
-    localStorage.setItem(SHEETS_KEY, String(next));
-  }
-
-  useEffect(() => {
-    setUser(getStoredUser());
-    setFolder(getStoredFolder());
-  }, []);
-
   const { login, logout } = useGoogleAuth(
-    (newUser) => { setUser(newUser); setLoginError(''); },
-    (msg) => { if (msg !== 'browser_closed') setLoginError(msg); },
+    (u) => {
+      setUser(u);
+      setError('');
+    },
+    (msg) => msg !== 'browser_closed' && setError(msg),
   );
 
-  function handleLogout() {
-    logout();
-    setUser(null);
-    setFolder(null);
-    localStorage.removeItem(FOLDER_KEY);
-  }
-
-  async function handleDeleteAccount() {
-    logout();
-    localStorage.removeItem(FOLDER_KEY);
-    localStorage.removeItem(SHEETS_KEY);
-    localStorage.removeItem('doc-vault-google-user');
-    localStorage.removeItem('doc-vault-lang');
-    try {
-      await indexedDB.deleteDatabase('doc-vault-queue');
-    } catch {
-      // best-effort
-    }
-    setUser(null);
-    setFolder(null);
-    setShowDeleteConfirm(false);
-    navigate('/onboard');
-  }
-
-  function handleFolderSelect(id: string, name: string) {
-    const config = { id, name };
-    storeFolder(config);
-    setFolder(config);
-  }
+  // Đã đăng nhập mà chưa biết thư mục gốc (ví dụ vừa nâng cấp từ bản 1.0): tìm hoặc tạo.
+  useEffect(() => {
+    if (!user || root || !navigator.onLine) return;
+    setRootBusy(true);
+    ensureRoot()
+      .then(setRoot)
+      .catch((e) => setError(String(e?.message ?? e)))
+      .finally(() => setRootBusy(false));
+  }, [user, root]);
 
   function switchLanguage(lang: string) {
     i18n.changeLanguage(lang);
     localStorage.setItem('doc-vault-lang', lang);
   }
 
+  function handleLogout() {
+    logout();
+    storeRoot(null);
+    clearFolderCache();
+    setUser(null);
+    setRoot(null);
+  }
+
+  async function handleCreateRoot() {
+    setError('');
+    setRootBusy(true);
+    try {
+      const r = await createRoot(newRootName);
+      clearFolderCache();
+      setRoot(r);
+      setNewRootOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRootBusy(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    logout();
+    storeRoot(null);
+    for (const k of [SHEETS_KEY, 'doc-vault-google-user', 'doc-vault-lang', 'doc-vault-tags-config', 'doc-vault-tags-pending', 'last-category', 'doc-vault-onboarded']) {
+      localStorage.removeItem(k);
+    }
+    try {
+      indexedDB.deleteDatabase('doc-vault-queue');
+    } catch {
+      // best-effort
+    }
+    setShowDeleteConfirm(false);
+    window.location.replace('/onboard');
+  }
+
+  const langBtn = (lang: string, label: string) => (
+    <button
+      type="button"
+      onClick={() => switchLanguage(lang)}
+      className={`flex-1 min-h-[48px] rounded-xl text-sm font-semibold transition-colors ${i18n.language === lang ? 'bg-accent text-ink' : 'text-gray-400'}`}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <div className="min-h-dvh bg-ink flex flex-col safe-top">
-      <header className="px-4 pt-5 pb-4 flex items-center gap-3">
-        <img src={LOGO_PATH} alt="PSI" className="w-10 h-10 rounded-xl bg-white p-0.5 shrink-0" />
-        <div>
-          <p className="text-xs text-accent uppercase tracking-widest font-mono mb-0.5">{t('app_name')}</p>
-          <h1 className="text-2xl font-bold text-white">{t('settings_title')}</h1>
-        </div>
-      </header>
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
+      <AppHeader subtitle={t('app_name')} title={t('settings_title')} onBack={() => navigate('/', { replace: true })} />
 
-      <div className="flex-1 px-4 space-y-4 overflow-y-auto pb-24">
+      <div className="flex-1 px-4 pt-3 space-y-5">
+        {error && <p className="text-red-400 text-xs break-all bg-red-950/40 rounded-xl px-3 py-2">{error}</p>}
 
-        {/* Language */}
         <section>
-          <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('language')}</p>
+          <p className={sectionLabel}>{t('language')}</p>
           <div className="bg-surface rounded-2xl p-1 flex gap-1">
-            <button
-              type="button"
-              onClick={() => switchLanguage('en')}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                i18n.language === 'en' ? 'bg-accent text-ink' : 'text-gray-400'
-              }`}
-            >
-              🇬🇧 English
-            </button>
-            <button
-              type="button"
-              onClick={() => switchLanguage('vi')}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                i18n.language === 'vi' ? 'bg-accent text-ink' : 'text-gray-400'
-              }`}
-            >
-              🇻🇳 Tiếng Việt
-            </button>
+            {langBtn('en', '🇬🇧 English')}
+            {langBtn('vi', '🇻🇳 Tiếng Việt')}
           </div>
         </section>
 
-        {/* Google Account */}
         <section>
-          <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('google_account')}</p>
+          <p className={sectionLabel}>{t('google_account')}</p>
           {user ? (
             <div className="bg-surface rounded-2xl p-4">
               <div className="flex items-center gap-3 mb-4">
@@ -136,154 +126,136 @@ export default function Settings() {
                   <p className="text-gray-400 text-sm truncate">{user.email}</p>
                 </div>
               </div>
-              <button type="button" onClick={handleLogout} className="w-full bg-muted text-gray-300 py-2.5 rounded-xl text-sm font-medium active:opacity-70">
+              <button type="button" onClick={handleLogout} className="w-full min-h-[48px] bg-muted text-gray-300 rounded-xl text-sm font-medium active:opacity-70">
                 {t('sign_out')}
               </button>
             </div>
           ) : (
-            <>
-              <button type="button" onClick={() => login()} className="w-full bg-white text-ink font-semibold py-4 rounded-2xl text-sm flex items-center justify-center gap-3 active:opacity-80">
-                <GoogleIcon />
-                {t('sign_in_google')}
-              </button>
-              {loginError && (
-                <p className="mt-2 text-red-400 text-xs px-1 break-all">{loginError}</p>
-              )}
-            </>
+            <button type="button" onClick={() => login()} className="w-full min-h-[52px] bg-white text-ink font-semibold rounded-2xl text-sm flex items-center justify-center gap-3 active:opacity-80">
+              <GoogleIcon />
+              {t('sign_in_google')}
+            </button>
           )}
         </section>
 
-        {/* Delete Account Data */}
         {user && (
           <section>
-            <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('delete_account')}</p>
-            {showDeleteConfirm ? (
-              <div className="bg-surface rounded-2xl p-4 border border-red-800">
-                <p className="text-white text-sm font-semibold mb-1">{t('delete_account_title')}</p>
-                <p className="text-gray-400 text-xs mb-4 leading-relaxed">{t('delete_account_warning')}</p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="flex-1 bg-muted text-gray-300 py-2.5 rounded-xl text-sm font-medium active:opacity-70"
-                  >
+            <p className={sectionLabel}>{t('storage_folder')}</p>
+            <div className="bg-surface rounded-2xl p-4 space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="text-2xl">📁</span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-white font-semibold truncate">{rootBusy ? '…' : root?.name ?? t('no_root')}</p>
+                  <p className="text-gray-500 text-xs font-mono truncate">My Drive / {root?.name ?? DEFAULT_ROOT_NAME}</p>
+                </div>
+                {root?.url && (
+                  <button type="button" onClick={() => openExternal(root.url!)} className="min-h-[44px] px-3 text-accent text-sm font-semibold rounded-xl active:bg-white/5">
+                    {t('open_folder')} ↗
+                  </button>
+                )}
+              </div>
+              <p className="text-gray-500 text-xs leading-relaxed">{t('folder_hint')}</p>
+              {newRootOpen ? (
+                <div className="space-y-2 pt-1">
+                  <label className="block text-xs text-gray-500">{t('root_name_label')}</label>
+                  <div className="flex gap-2">
+                    <input
+                      value={newRootName}
+                      onChange={(e) => setNewRootName(e.target.value)}
+                      maxLength={100}
+                      className="flex-1 min-h-[48px] bg-ink border border-accent rounded-xl px-3 text-base text-white outline-none"
+                    />
+                    <button type="button" onClick={handleCreateRoot} disabled={rootBusy || !newRootName.trim()} className="min-h-[48px] px-4 bg-accent text-ink rounded-xl text-sm font-bold disabled:opacity-40">
+                      {t('create')}
+                    </button>
+                  </div>
+                  <p className="text-gray-500 text-xs">{t('new_root_desc')}</p>
+                  <button type="button" onClick={() => setNewRootOpen(false)} className="w-full min-h-[44px] text-gray-500 text-sm">
                     {t('cancel')}
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleDeleteAccount}
-                    className="flex-1 bg-red-600 text-white py-2.5 rounded-xl text-sm font-semibold active:opacity-70"
-                  >
-                    {t('delete_account_confirm')}
-                  </button>
                 </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                className="w-full bg-surface text-red-400 py-3 rounded-2xl text-sm font-medium active:opacity-70 border border-red-900"
-              >
-                {t('delete_account_btn')}
-              </button>
-            )}
-          </section>
-        )}
-
-        {/* Drive Folder */}
-        {user && (
-          <section>
-            <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('storage_folder')}</p>
-            <FolderPicker accessToken={user.accessToken} selectedFolderId={folder?.id ?? ''} selectedFolderName={folder?.name ?? ''} onSelect={handleFolderSelect} />
-            {folder && <p className="text-xs text-gray-600 mt-2 px-1">{t('folder_hint')}</p>}
-          </section>
-        )}
-
-        {/* Server Features */}
-        <section>
-          <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('server_features')}</p>
-          <div className="bg-surface rounded-2xl p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="text-white text-sm font-medium">{t('sheets_db')}</p>
-                <p className="text-gray-500 text-xs mt-0.5 leading-snug">
-                  {sheetsEnabled ? t('sheets_db_hint_on') : t('sheets_db_hint_off')}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={sheetsEnabled}
-                aria-label={t('sheets_db')}
-                onClick={toggleSheets}
-                className={`relative h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors duration-200 focus:outline-none ${
-                  sheetsEnabled ? 'bg-accent' : 'bg-gray-700'
-                }`}
-              >
-                <span
-                  className={`block h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                    sheetsEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
+              ) : (
+                <button type="button" onClick={() => setNewRootOpen(true)} className="w-full min-h-[48px] border border-dashed border-accent text-accent rounded-xl text-sm font-semibold active:bg-accent/10">
+                  ＋ {t('new_root')}
+                </button>
+              )}
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
-        {/* Offline Queue */}
         <section>
-          <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('offline_queue')}</p>
-          <div className="bg-surface rounded-2xl p-4 flex items-center justify-between">
+          <p className={sectionLabel}>{t('offline_queue')}</p>
+          <div className="bg-surface rounded-2xl p-4 flex items-center justify-between gap-3">
             <div>
               <p className="text-white text-sm font-medium">{t('pending', { count: queueCount })}</p>
               <p className="text-gray-500 text-xs mt-0.5">{t('saved_offline')}</p>
             </div>
             {queueCount > 0 && (
-              <button type="button" onClick={() => drainQueue()} disabled={draining} className="bg-accent text-ink text-xs font-bold px-4 py-2 rounded-xl disabled:opacity-50">
-                {draining ? t('uploading_btn') : t('upload_now')}
+              <button type="button" onClick={() => drainQueue()} disabled={draining} className="min-h-[44px] bg-accent text-ink text-xs font-bold px-4 rounded-xl disabled:opacity-50">
+                {draining ? t('uploading_btn') : t('upload_now_short')}
               </button>
             )}
           </div>
         </section>
 
-        {/* About */}
         <section>
-          <p className="text-xs text-gray-500 uppercase tracking-widest font-mono mb-2">{t('about')}</p>
+          <p className={sectionLabel}>{t('server_features')}</p>
+          <div className="bg-surface rounded-2xl p-4 flex items-center justify-between gap-4">
+            <div className="flex-1 min-w-0">
+              <p className="text-white text-sm font-medium">{t('sheets_db')}</p>
+              <p className="text-gray-500 text-xs mt-0.5 leading-snug">{sheetsEnabled ? t('sheets_db_hint_on') : t('sheets_db_hint_off')}</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sheetsEnabled}
+              aria-label={t('sheets_db')}
+              onClick={() => {
+                localStorage.setItem(SHEETS_KEY, String(!sheetsEnabled));
+                setSheetsEnabled(!sheetsEnabled);
+              }}
+              className="tap flex items-center justify-center shrink-0"
+            >
+              <span className={`relative h-7 w-12 rounded-full p-0.5 transition-colors ${sheetsEnabled ? 'bg-accent' : 'bg-gray-700'}`}>
+                <span className={`block h-6 w-6 rounded-full bg-white shadow transition-transform ${sheetsEnabled ? 'translate-x-5' : ''}`} />
+              </span>
+            </button>
+          </div>
+        </section>
+
+        {user && (
+          <section>
+            <p className={sectionLabel}>{t('delete_account')}</p>
+            <button type="button" onClick={() => setShowDeleteConfirm(true)} className="w-full min-h-[48px] bg-surface text-red-400 rounded-2xl text-sm font-medium active:opacity-70 border border-red-900">
+              {t('delete_account_btn')}
+            </button>
+          </section>
+        )}
+
+        <section className="pb-4">
+          <p className={sectionLabel}>{t('about')}</p>
           <div className="bg-surface rounded-2xl p-4 divide-y divide-muted">
-            <div className="flex justify-between items-center py-1">
+            <div className="flex justify-between items-center pb-2">
               <span className="text-gray-500 text-sm">{t('version')}</span>
-              <span className="text-gray-300 text-xs font-mono">1.0.0</span>
+              <span className="text-gray-300 text-xs font-mono">{APP_VERSION}</span>
             </div>
-            <div className="pt-2 mt-1">
-              <a
-                href="/privacy-policy.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-accent text-sm underline-offset-2 underline"
-              >
-                {t('privacy_policy')}
-              </a>
-            </div>
+            <button type="button" onClick={() => openExternal('https://psilabvnorg.github.io/virtual-employee-platform/privacy-policy.html')} className="block w-full text-left pt-2 min-h-[44px] text-accent text-sm underline-offset-2 underline">
+              {t('privacy_policy')}
+            </button>
           </div>
         </section>
       </div>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-ink border-t border-muted flex safe-bottom z-10">
-        <button type="button" onClick={() => navigate('/')} className="flex-1 py-4 text-sm text-gray-400">{t('nav_capture')}</button>
-        <button type="button" onClick={() => navigate('/search')} className="flex-1 py-4 text-sm text-gray-400">{t('nav_search')}</button>
-        <button type="button" className="flex-1 py-4 text-sm text-accent font-medium" disabled>{t('nav_settings')}</button>
-      </nav>
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title={t('delete_account_title')}
+        message={t('delete_account_warning')}
+        confirmLabel={t('delete_account_confirm')}
+        danger
+        onConfirm={handleDeleteAccount}
+        onCancel={() => setShowDeleteConfirm(false)}
+      />
+      <TabBar active="settings" />
     </div>
-  );
-}
-
-function GoogleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-    </svg>
   );
 }

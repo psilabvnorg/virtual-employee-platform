@@ -1,5 +1,4 @@
 import { useState, useCallback } from 'react';
-import { createWorker } from 'tesseract.js';
 
 export function useOcr() {
   const [text, setText] = useState('');
@@ -7,13 +6,15 @@ export function useOcr() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState('');
 
-  const scan = useCallback(async (file: File) => {
+  const scan = useCallback(async (file: Blob) => {
     setScanning(true);
     setProgress(0);
     setError('');
     setText('');
 
     try {
+      // Tải thư viện OCR khi cần (nặng, và lỗi của nó không làm hỏng lúc mở app).
+      const { createWorker } = await import('tesseract.js');
       const worker = await createWorker('eng', 1, {
         logger: (m: { status: string; progress: number }) => {
           if (m.status === 'recognizing text') {

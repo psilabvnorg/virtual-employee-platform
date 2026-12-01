@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Vùng an toàn: iOS báo qua env(safe-area-inset-*) (cần viewport-fit=cover trong index.html).
+ * Android (targetSdk 36, luôn edge-to-edge): Capacitor 8 SystemBars tiêm biến --safe-area-inset-*
+ * (xem capacitor.config.ts), vì WebView cũ báo env() = 0. Ưu tiên biến của Capacitor, sau đó env().
+ */
+:root {
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+}
+
 html, body, #root {
   height: 100%;
   min-height: 100dvh;
@@ -9,15 +21,35 @@ html, body, #root {
   -webkit-tap-highlight-color: transparent;
 }
 
+body {
+  padding-left: var(--sal);
+  padding-right: var(--sar);
+}
+
 @layer utilities {
-  .safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom, 16px);
-  }
+  /* Header: không bao giờ sát Dynamic Island / status bar. */
   .safe-top {
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: max(var(--sat), 12px);
+  }
+  /* Thanh tab, nút cuối trang: tránh thanh home (iOS) và thanh điều hướng (Android). */
+  .safe-bottom {
+    padding-bottom: max(var(--sab), 8px);
+  }
+  .pb-tabbar {
+    padding-bottom: calc(4.5rem + var(--sab));
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
   }
   .ocr-progress-bar {
     width: var(--ocr-progress, 0%);
     transition: width 0.3s ease;
+  }
+  .tap {
+    min-height: 48px;
+    min-width: 48px;
   }
 }

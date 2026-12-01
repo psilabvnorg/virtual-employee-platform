@@ -1,9 +1,11 @@
 import { useState } from "react";
 import {
   Activity,
+  AppWindow,
   Bot,
   Building2,
   ChevronRight,
+  ExternalLink,
   Plug,
   Settings,
   UserCircle,
@@ -14,6 +16,7 @@ import { useAppStore } from "../store/useAppStore";
 
 const ICONS: Record<string, LucideIcon> = {
   Activity,
+  AppWindow,
   Bot,
   Building2,
   Plug,
@@ -27,6 +30,7 @@ export default function Sidebar() {
     Department: true,
     "Employee Profile": false,
     Integration: false,
+    Apps: true,
   });
 
   return (
@@ -55,7 +59,9 @@ export default function Sidebar() {
             <div key={section.label} className="px-2">
               <button
                 onClick={() => {
-                  if (hasChildren) {
+                  if (section.href) {
+                    window.open(section.href, "_blank", "noopener,noreferrer");
+                  } else if (hasChildren) {
                     setOpen((s) => ({ ...s, [section.label]: !isOpen }));
                   } else {
                     setMenuSelection([section.label]);
@@ -89,7 +95,9 @@ export default function Sidebar() {
                       <li key={leaf.label}>
                         <button
                           onClick={() =>
-                            setMenuSelection([section.label, leaf.label])
+                            leaf.href
+                              ? window.open(leaf.href, "_blank", "noopener,noreferrer")
+                              : setMenuSelection([section.label, leaf.label])
                           }
                           className={`w-full flex items-center gap-2 pl-4 pr-2 py-1.5 text-[12.5px] tracking-tight transition-colors relative ${
                             selected
@@ -106,6 +114,7 @@ export default function Sidebar() {
                             }`}
                           />
                           <span>{leaf.label}</span>
+                          {leaf.href && <ExternalLink size={12} className="text-white/40 ml-auto" />}
                         </button>
                       </li>
                     );

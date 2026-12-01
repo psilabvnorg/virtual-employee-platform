@@ -1,136 +1,170 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { flushSync } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { DocCategory } from '../lib/api';
-import { useOcr } from '../hooks/useOcr';
+import { AppHeader } from '../components/AppHeader';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingOverlay } from '../components/LoadingOverlay';
+import { useBackInterceptor, goBack } from '../lib/back';
+import { pickFromGallery, pickPdf, takePage } from '../lib/capture';
+import { addPages, hasContent, resetDraft, setPickedPdf, useDraft } from '../lib/draft';
+import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 
-async function pickPhoto(source: CameraSource): Promise<{ dataUrl: string; file: File } | null> {
-  try {
-    const photo = await Camera.getPhoto({
-      quality: 90,
-      allowEditing: false,
-      resultType: CameraResultType.DataUrl,
-      source,
-    });
-    if (!photo.dataUrl) return null;
-    const blob = await (await fetch(photo.dataUrl)).blob();
-    const file = new File([blob], 'photo.jpg', { type: blob.type || 'image/jpeg' });
-    return { dataUrl: photo.dataUrl, file };
-  } catch {
-    return null;
-  }
+function fmtSize(bytes: number) {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 export default function Capture() {
-  const { category } = useParams<{ category: DocCategory }>();
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const [dataUrl, setDataUrl] = useState('');
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [picking, setPicking] = useState(false);
-  const { scan, reset, text, progress, scanning, error } = useOcr();
+  const lang = useLang();
+  const draft = useDraft();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
-  const handleCapture = useCallback(async (source: CameraSource) => {
-    flushSync(() => setPicking(true));
-    const result = await pickPhoto(source);
-    setPicking(false);
-    if (!result) return;
-    setDataUrl(result.dataUrl);
-    setPhotoFile(result.file);
-    reset();
-  }, [reset]);
+  // Back khi đã có trang: hỏi trước khi bỏ.
+  useBackInterceptor(() => {
+    setConfirmDiscard(true);
+    return true;
+  }, hasContent(draft) && !confirmDiscard);
 
-  function handleRetake() {
-    setDataUrl('');
-    setPhotoFile(null);
-    reset();
-    handleCapture(CameraSource.Prompt);
+  if (!draft.category) return <Navigate to="/" replace />;
+
+  async function run(fn: () => Promise<void>) {
+    setError('');
+    // Hiện màn hình chờ trước khi camera/thư viện mở (iOS có độ trễ khi quay lại app).
+    flushSync(() => setBusy(true));
+    try {
+      await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg === 'not_pdf' ? t('not_pdf') : t('camera_failed', { msg }));
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function handleNext() {
-    if (!photoFile) return;
-    navigate('/upload', { state: { category, photos: [photoFile] } });
+  const shoot = () => run(async () => {
+    const page = await takePage();
+    if (page) addPages([page]);
+  });
+  const gallery = () => run(async () => addPages(await pickFromGallery()));
+  const pdf = () => run(async () => {
+    const picked = await pickPdf();
+    if (picked) setPickedPdf(picked);
+  });
+
+  function discard() {
+    setConfirmDiscard(false);
+    resetDraft();
+    goBack(navigate);
   }
 
-  if (picking) return <LoadingOverlay />;
+  if (busy) return <LoadingOverlay />;
+
+  const subtitle = [categoryLabel(draft.category, lang), docTypeLabel(draft.docType, lang)].filter(Boolean).join(' · ');
+  const last = draft.pages[draft.pages.length - 1];
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col safe-top">
-      <header className="flex items-center gap-3 px-4 pt-5 pb-3">
-        <button type="button" onClick={() => navigate('/')} className="text-gray-400 text-lg leading-none">
-          ←
-        </button>
-        <div>
-          <p className="text-xs text-gray-500 uppercase tracking-widest font-mono">{category}</p>
-          <h1 className="text-xl font-bold text-white">{photoFile ? t('review') : t('scan_document')}</h1>
-        </div>
-      </header>
+    <div className="min-h-dvh bg-ink flex flex-col">
+      <AppHeader
+        subtitle={subtitle}
+        title={t('capture_title')}
+        onBack={hasContent(draft) ? () => setConfirmDiscard(true) : undefined}
+        right={
+          draft.pages.length > 0 && (
+            <span className="mr-2 bg-accent text-ink text-xs font-bold px-2.5 py-1 rounded-full">{t('pages', { count: draft.pages.length })}</span>
+          )
+        }
+      />
 
-      <div className="flex-1 overflow-y-auto px-4">
-        {photoFile ? (
+      <div className="flex-1 overflow-y-auto px-4 pt-3">
+        {error && <p className="mb-3 text-red-400 text-sm bg-red-950/40 rounded-xl px-3 py-2 break-words">{error}</p>}
+
+        {draft.picked ? (
+          <div className="bg-surface rounded-3xl p-5 flex items-center gap-4 border border-white/5">
+            <div className="w-14 h-16 rounded-lg bg-red-600 text-white font-black flex items-center justify-center text-sm shrink-0">PDF</div>
+            <div className="min-w-0">
+              <p className="text-xs text-accent uppercase tracking-widest font-mono">{t('pdf_selected')}</p>
+              <p className="text-white font-semibold truncate">{draft.picked.name}</p>
+              <p className="text-gray-500 text-xs">{fmtSize(draft.picked.blob.size)}</p>
+            </div>
+          </div>
+        ) : last ? (
           <>
-            <img src={dataUrl} alt="Captured document" className="w-full rounded-2xl object-contain max-h-72" />
-
-            <button
-              type="button"
-              onClick={() => scan(photoFile)}
-              disabled={scanning}
-              className="mt-4 w-full bg-blue-600 text-white font-bold py-4 rounded-2xl text-base active:opacity-80 disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {scanning ? (
-                <>
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  {t('extracting')} {progress > 0 ? `${progress}%` : ''}
-                </>
-              ) : t('extract_text')}
-            </button>
-
-            {error && <p className="mt-3 text-red-400 text-sm">{error}</p>}
-
-            {text && (
-              <div className="mt-3 bg-surface rounded-2xl p-4 mb-4">
-                <p className="text-xs text-blue-400 uppercase tracking-widest font-mono mb-2">{t('extracted_text')}</p>
-                <pre className="text-white text-sm whitespace-pre-wrap font-mono leading-relaxed max-h-52 overflow-y-auto">
-                  {text}
-                </pre>
+            {/* Xem nhanh trang vừa chụp */}
+            <div className="relative rounded-3xl overflow-hidden bg-surface">
+              <img src={last.url} alt={t('page_n', { n: draft.pages.length })} className="w-full max-h-[48vh] object-contain" style={{ rotate: `${last.rotate}deg` }} />
+              <span className="absolute top-3 left-3 bg-black/70 text-white text-xs font-semibold px-2.5 py-1 rounded-full">{t('page_n', { n: draft.pages.length })}</span>
+            </div>
+            {draft.pages.length > 1 && (
+              <div className="flex gap-2 overflow-x-auto no-scrollbar mt-3 pb-1">
+                {draft.pages.map((p, i) => (
+                  <div key={p.id} className="relative shrink-0 w-14 h-[72px] rounded-lg overflow-hidden bg-surface border border-white/10">
+                    <img src={p.url} alt="" className="w-full h-full object-cover" style={{ rotate: `${p.rotate}deg` }} />
+                    <span className="absolute bottom-0 inset-x-0 text-center text-[10px] bg-black/60 text-white">{i + 1}</span>
+                  </div>
+                ))}
               </div>
             )}
           </>
         ) : (
-          <div className="flex flex-col items-center justify-center gap-4 mt-20 text-center px-4">
+          <div className="flex flex-col items-center text-center gap-3 pt-10 px-2">
             <span className="text-6xl">📄</span>
-            <p className="text-gray-400 text-sm">{t('waiting_camera')}</p>
-            <button
-              type="button"
-              onClick={() => handleCapture(CameraSource.Camera)}
-              className="w-full bg-accent text-ink font-bold py-5 rounded-2xl text-lg active:opacity-80"
-            >
-              {t('take_photo')}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCapture(CameraSource.Photos)}
-              className="w-full bg-surface text-white font-semibold py-5 rounded-2xl text-lg active:opacity-80 border border-muted"
-            >
-              {t('choose_gallery')}
-            </button>
+            <p className="text-gray-400 text-sm leading-relaxed">{t('capture_empty')}</p>
           </div>
         )}
       </div>
 
-      {photoFile && (
-        <div className="px-4 pb-6 pt-3 safe-bottom flex gap-3">
-          <button type="button" onClick={handleRetake} className="flex-1 bg-surface text-white font-semibold py-4 rounded-2xl text-sm active:opacity-80">
-            {t('retake')}
-          </button>
-          <button type="button" onClick={handleNext} className="flex-1 bg-accent text-ink font-bold py-4 rounded-2xl text-sm active:opacity-80">
-            {t('upload')}
-          </button>
-        </div>
-      )}
+      <div className="px-4 pt-3 pb-4 safe-bottom space-y-3 bg-ink">
+        {draft.picked ? (
+          <>
+            <button type="button" onClick={() => navigate('/tags')} className="w-full min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-base active:opacity-80">
+              ✓ {t('onboard_next')}
+            </button>
+            <button type="button" onClick={() => setPickedPdf(null)} className="w-full min-h-[48px] bg-surface text-white font-semibold rounded-2xl text-sm active:opacity-80">
+              {t('remove_pdf')}
+            </button>
+          </>
+        ) : draft.pages.length > 0 ? (
+          <>
+            <div className="flex gap-3">
+              <button type="button" onClick={shoot} className="flex-1 min-h-[56px] bg-surface text-white font-semibold rounded-2xl text-sm active:opacity-80 border border-muted">
+                📷 {t('take_next')}
+              </button>
+              <button type="button" onClick={() => navigate('/review')} className="flex-1 min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-sm active:opacity-80">
+                ✓ {t('done_capturing')}
+              </button>
+            </div>
+            <button type="button" onClick={gallery} className="w-full min-h-[48px] text-gray-300 text-sm font-medium rounded-2xl active:bg-white/5">
+              🖼 {t('pick_gallery')}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={shoot} className="w-full min-h-[60px] bg-accent text-ink font-bold rounded-2xl text-lg active:opacity-80">
+              📷 {t('take_page')}
+            </button>
+            <button type="button" onClick={gallery} className="w-full min-h-[52px] bg-surface text-white font-semibold rounded-2xl text-base active:opacity-80 border border-muted">
+              🖼 {t('pick_gallery')}
+            </button>
+            <button type="button" onClick={pdf} className="w-full min-h-[52px] bg-surface text-white font-semibold rounded-2xl text-base active:opacity-80 border border-muted">
+              📎 {t('pick_pdf')}
+            </button>
+          </>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        title={t('discard_title')}
+        message={t('discard_desc')}
+        confirmLabel={t('discard_confirm')}
+        danger
+        onConfirm={discard}
+        onCancel={() => setConfirmDiscard(false)}
+      />
     </div>
   );
 }

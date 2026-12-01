@@ -93,6 +93,27 @@ src/
 └── App.tsx             # Main application component
 ```
 
+## Monorepo (npm workspaces)
+
+The repository root is the 3D platform (deployed on Vercel) and also hosts these workspaces:
+
+| Workspace | Path | What it is |
+|---|---|---|
+| `docvault-core` | [packages/docvault-core](packages/docvault-core) | Shared TypeScript logic for document storage: taxonomy, file naming, folder layout, on-device PDF, EXIF date, Google Drive client, shared tags, search |
+| `doc-vault-mobile` | [mobile](mobile) | Doc Vault app (React + Capacitor) for App Store / Google Play |
+| `hopdongonline` | [hopdongonline](hopdongonline) | Hợp Đồng Online web app (Express + SQLite + plain HTML/JS), deployed separately — see [hopdongonline/DEPLOY.md](hopdongonline/DEPLOY.md). Linked from the platform menu (**Apps**, `VITE_HOPDONGONLINE_URL`) |
+| `doc-vault-backend` | [backend](backend) | Existing backend service |
+
+```bash
+npm install                  # installs every workspace, builds docvault-core
+npm run test                 # docvault-core unit tests + hopdongonline tests
+npm run dev:mobile           # Doc Vault on http://localhost:5174
+npm run dev:hopdongonline    # Hợp Đồng Online on http://localhost:3000
+```
+
+After `npm install`, run `npx cap sync` inside `mobile/` before opening the native projects: Capacitor plugins are now
+hoisted to the root `node_modules`.
+
 ## Usage
 
 1. **Explore**: Drag to orbit the 3D scene and view the organization from different angles

@@ -1,5 +1,36 @@
 # Google Play Store Submission Checklist — Doc Vault (`com.psi.docvault`)
 
+---
+
+## Version 1.1.0 (versionCode 2) — cập nhật theo task1 (12/2026)
+
+### Đã làm trong code
+- [x] `versionCode 2`, `versionName "1.1.0"` (app/build.gradle)
+- [x] Nút back cứng / cử chỉ vuốt back: `App.addListener('backButton')` quay lại trang trước, ở trang chủ hỏi trước khi thoát; đóng hộp thoại đang mở trước
+- [x] Edge-to-edge (targetSdk 36): `SystemBars.insetsHandling = 'css'` trong `capacitor.config.ts` + CSS dùng `--safe-area-inset-*` → header và tab bar không bị status bar / thanh điều hướng đè
+- [x] Scope Google đổi sang **`drive.file`** (không còn restricted scope)
+- [x] `capacitor.settings.gradle` đã sync lại sau khi chuyển sang npm workspaces (`../../node_modules/...`)
+
+### Việc phải làm ngoài code
+- [ ] **Google Cloud — project dùng CHUNG với web Hợp Đồng Online**: tạo/chuyển OAuth client **Android** (package `com.psilab.docvault` + SHA-256 của keystore release **và** của Play App Signing) vào project chung
+- [ ] OAuth consent screen: bỏ scope `.../auth/drive`, chỉ giữ `drive.file`
+- [ ] `npm run build -w doc-vault-mobile && npx cap sync android`, build AAB đã ký
+- [ ] **Data safety**: thêm *Files and docs* (tài liệu người dùng tải lên Drive của chính họ, không chia sẻ cho bên thứ ba) bên cạnh Email, User ID, Photos
+- [ ] **Ảnh chụp màn hình mới** cho luồng mới (giống danh sách bên iOS)
+- [ ] Mô tả ngắn/dài: bỏ ý "choose which folder", thêm "multi-page PDF, auto-named by date/name/type, search by tag"
+- [ ] **Test**: Android điều hướng bằng cử chỉ **và** Android 3 nút (Pixel API 35/36 emulator + 1 máy thật): back cứng ở mọi trang, vuốt back, back khi đang có ảnh chưa lưu (phải hỏi), back ở trang chủ (hỏi thoát); header/tab bar không bị đè
+- [ ] Người dùng bản 1.0 phải đăng nhập lại (scope đổi)
+
+### Release notes (1.1.0)
+```
+• Multi-page capture merged into one PDF
+• New categories and automatic file naming (date, name, type)
+• Tags shared with the Hợp Đồng Online website
+• Search by category, year, quarter, document type and tag
+• Back button and gesture navigation fixed; layout no longer hidden behind system bars
+• Access limited to files Doc Vault creates in your Google Drive
+```
+
 ## Google Play Developer Account
 - [ ] TODO: Confirm friend's Google Play Developer account is active (one-time $25 fee paid)
 - [ ] TODO: Ask friend to add you as a user in Play Console → Users and Permissions → Invite user → role: **Release Manager** or **Admin**
@@ -86,7 +117,7 @@
 
   SIMPLE & PRIVATE
   • Sign in once with Google — no separate account needed
-  • Choose exactly which Google Drive folder receives your files
+  • Files are organised automatically: category → year → quarter, named by date, name and type
   • Delete all app data at any time from Settings
   • Available in English and Vietnamese
   ```

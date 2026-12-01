@@ -1,127 +1,182 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LOGO_PATH } from '../lib/branding';
-import { searchDocs, SearchResult, DocCategory } from '../lib/api';
+import {
+  CATEGORIES,
+  type CategoryId,
+  DEFAULT_TAGS,
+  DOC_TYPES,
+  type DocTypeId,
+  type SearchFilters,
+  type SearchHit,
+  type Tag,
+  getCategory,
+  labelOf,
+  searchDocs,
+  tagsFor,
+} from 'docvault-core';
+import { AppHeader } from '../components/AppHeader';
+import { TabBar } from '../components/TabBar';
 import { DocCard } from '../components/DocCard';
+import { getDrive, isSignedIn } from '../lib/drive';
+import { useLang } from '../lib/labels';
+import { cachedConfig, refreshTags } from '../lib/tags';
+
+const selectCls = 'min-h-[44px] bg-surface text-white rounded-xl px-3 text-sm border border-muted focus:border-accent outline-none';
 
 export default function Search() {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<DocCategory | ''>('');
-  const [year, setYear] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
+  const lang = useLang();
+  const [filters, setFilters] = useState<SearchFilters>({ category: '', year: '', quarter: '', docType: '', type: '', text: '' });
+  const [results, setResults] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [error, setError] = useState('');
+  const [config, setConfig] = useState(cachedConfig);
 
-  const CATEGORIES: { id: DocCategory | ''; label: string }[] = [
-    { id: '', label: t('all') },
-    { id: 'invoice', label: t('categories.invoice') },
-    { id: 'contract', label: t('categories.contract') },
-    { id: 'certificate', label: t('cert_short') },
-    { id: 'government-id', label: t('gov_id_short') },
-    { id: 'receipt', label: t('categories.receipt') },
-    { id: 'other', label: t('categories.other') },
-  ];
+  useEffect(() => {
+    refreshTags().then(setConfig).catch(() => {});
+  }, []);
 
-  const runSearch = useCallback(async (q: string, cat: DocCategory | '', yr: string) => {
+  const cat = filters.category ? getCategory(filters.category as CategoryId) : null;
+  const typeOptions: Tag[] = useMemo(() => {
+    if (filters.category) return tagsFor(filters.category as CategoryId, config);
+    const all = CATEGORIES.flatMap((c) => tagsFor(c.id, config));
+    return all.filter((tag, i) => all.findIndex((x) => x.id === tag.id) === i);
+  }, [filters.category, config]);
+  const allTags = useMemo(() => CATEGORIES.flatMap((c) => tagsFor(c.id, config)).concat(Object.values(DEFAULT_TAGS).flat()), [config]);
+
+  const run = useCallback(async (f: SearchFilters) => {
+    setError('');
+    if (!isSignedIn()) return setError(t('sign_in_first'));
+    if (!navigator.onLine) return setError(t('search_offline'));
     setLoading(true);
     setSearched(true);
     try {
-      const res = await searchDocs({ q: q || undefined, category: cat || undefined, year: yr || undefined });
-      setResults(res.results);
+      setResults(await searchDocs(getDrive(), f));
     } catch (err) {
-      console.error('Search error:', err);
+      setError(err instanceof Error ? err.message : String(err));
       setResults([]);
     } finally {
       setLoading(false);
     }
+  }, [t]);
+
+  // Mở trang: hiện ngay các tài liệu mới nhất.
+  useEffect(() => {
+    run(filters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    runSearch(query, category, year);
+  function update(patch: Partial<SearchFilters>) {
+    const next = { ...filters, ...patch };
+    // Quý và loại giấy tờ chỉ có nghĩa với Hợp đồng & Hoá đơn
+    if (patch.category !== undefined && !(patch.category && getCategory(patch.category as CategoryId).hasDocType)) {
+      next.docType = '';
+      next.quarter = '';
+    }
+    if (patch.category !== undefined) next.type = '';
+    setFilters(next);
+    if (searched) run(next);
   }
 
   const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 5 }, (_, i) => String(currentYear - i));
+  const years = Array.from({ length: 8 }, (_, i) => String(currentYear - i));
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col safe-top">
-      <header className="px-4 pt-5 pb-3 flex items-center gap-3">
-        <img src={LOGO_PATH} alt="PSI" className="w-10 h-10 rounded-xl bg-white p-0.5 shrink-0" />
-        <div>
-          <p className="text-xs text-accent uppercase tracking-widest font-mono mb-0.5">{t('app_name')}</p>
-          <h1 className="text-2xl font-bold text-white">{t('search_title')}</h1>
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
+      <AppHeader subtitle={t('app_name')} title={t('search_title')} onBack={() => navigate('/', { replace: true })} />
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(filters);
+        }}
+        className="px-4 pt-3 space-y-3"
+      >
+        <div className="flex gap-2">
+          <input
+            type="search"
+            placeholder={t('search_placeholder')}
+            value={filters.text}
+            onChange={(e) => setFilters({ ...filters, text: e.target.value })}
+            className="flex-1 min-h-[48px] bg-surface text-white rounded-xl px-4 text-base border border-muted focus:border-accent outline-none placeholder-gray-600"
+          />
+          <button type="submit" className="min-h-[48px] px-5 bg-accent text-ink font-bold rounded-xl text-sm active:opacity-80">
+            {t('search_btn')}
+          </button>
         </div>
-      </header>
 
-      <form onSubmit={handleSubmit} className="px-4 space-y-3">
-        <input
-          type="search"
-          placeholder={t('search_placeholder')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="w-full bg-surface text-white rounded-xl px-4 py-3 text-base border border-muted focus:border-accent outline-none placeholder-gray-600"
-        />
-
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
-          {CATEGORIES.map((cat) => (
+        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 no-scrollbar">
+          {[{ id: '' as const, label: t('all') }, ...CATEGORIES.map((c) => ({ id: c.id, label: labelOf(c.label, lang) }))].map((c) => (
             <button
-              key={cat.id}
+              key={c.id || 'all'}
               type="button"
-              onClick={() => {
-                setCategory(cat.id as DocCategory | '');
-                if (searched) runSearch(query, cat.id as DocCategory | '', year);
-              }}
-              className={`flex-none px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                category === cat.id ? 'bg-accent text-ink' : 'bg-surface text-gray-400'
+              onClick={() => update({ category: c.id })}
+              className={`flex-none min-h-[40px] px-4 rounded-full text-sm font-medium transition-colors ${
+                filters.category === c.id ? 'bg-accent text-ink' : 'bg-surface text-gray-300'
               }`}
             >
-              {cat.label}
+              {c.label}
             </button>
           ))}
         </div>
 
-        <div className="flex gap-2 items-center">
-          <select
-            value={year}
-            onChange={(e) => { setYear(e.target.value); if (searched) runSearch(query, category, e.target.value); }}
-            className="bg-surface text-white rounded-xl px-3 py-2 text-sm border border-muted focus:border-accent outline-none"
-          >
+        <div className="grid grid-cols-2 gap-2">
+          <select aria-label={t('any_year')} value={String(filters.year ?? '')} onChange={(e) => update({ year: e.target.value })} className={selectCls}>
             <option value="">{t('any_year')}</option>
-            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
           </select>
-          <button type="submit" className="flex-1 bg-accent text-ink font-bold py-2 rounded-xl text-sm active:opacity-80">
-            {t('search_btn')}
-          </button>
+          <select aria-label={t('any_type')} value={filters.type ?? ''} onChange={(e) => update({ type: e.target.value })} className={selectCls}>
+            <option value="">{t('any_type')}</option>
+            {typeOptions.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {labelOf(tag.label, lang)}
+              </option>
+            ))}
+          </select>
+          {cat?.hasDocType && (
+            <>
+              <select aria-label={t('any_doctype')} value={filters.docType ?? ''} onChange={(e) => update({ docType: e.target.value as DocTypeId | '' })} className={selectCls}>
+                <option value="">{t('any_doctype')}</option>
+                {DOC_TYPES.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {labelOf(d.label, lang)}
+                  </option>
+                ))}
+              </select>
+              <select aria-label={t('any_quarter')} value={String(filters.quarter ?? '')} onChange={(e) => update({ quarter: e.target.value })} className={selectCls}>
+                <option value="">{t('any_quarter')}</option>
+                {[1, 2, 3, 4].map((q) => (
+                  <option key={q} value={q}>
+                    Q{q}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       </form>
 
-      <div className="flex-1 px-4 mt-4 overflow-y-auto pb-24 space-y-3">
+      <div className="flex-1 px-4 mt-4 space-y-3">
+        {error && <p className="text-center text-sm text-gray-400 py-6">{error}</p>}
         {loading && (
           <div className="flex justify-center py-12">
             <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
           </div>
         )}
-        {!loading && searched && results.length === 0 && (
-          <div className="text-center py-12 text-gray-600 text-sm">{t('no_results')}</div>
+        {!loading && !error && searched && (
+          <p className="text-xs text-gray-500">{results.length ? t('results', { count: results.length }) : t('no_results')}</p>
         )}
-        {!loading && results.map((doc) => <DocCard key={doc.fileId} doc={doc} />)}
+        {!loading && results.map((doc) => <DocCard key={doc.id} doc={doc} tags={allTags} />)}
       </div>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-ink border-t border-muted flex safe-bottom z-10">
-        <button type="button" onClick={() => navigate('/')} className="flex-1 py-4 text-sm text-gray-400">
-          {t('nav_capture')}
-        </button>
-        <button type="button" className="flex-1 py-4 text-sm text-accent font-medium" disabled>
-          {t('nav_search')}
-        </button>
-        <button type="button" onClick={() => navigate('/settings')} className="flex-1 py-4 text-sm text-gray-400">
-          {t('nav_settings')}
-        </button>
-      </nav>
+      <TabBar active="search" />
     </div>
   );
 }

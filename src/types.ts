@@ -21,9 +21,14 @@ export type Department = {
   relations: { to: DepartmentId; verb: string }[];
 };
 
-export type MenuLeaf = { label: string };
+export type MenuLeaf = {
+  label: string;
+  /** Liên kết ngoài (ứng dụng phụ deploy riêng): mở tab mới thay vì chọn trong platform. */
+  href?: string;
+};
 export type MenuSection = {
   label: string;
   icon: string; // lucide icon name
   children?: MenuLeaf[];
+  href?: string;
 };

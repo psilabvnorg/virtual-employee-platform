@@ -3,9 +3,8 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  optimizeDeps: {
-    exclude: ['tesseract.js'],
-  },
+  // tesseract.js là CommonJS: phải để Vite pre-bundle (không exclude), nếu không trang trắng ở chế độ dev
+  // vì lỗi "does not provide an export named 'createWorker'".
   plugins: [
     react(),
     VitePWA({

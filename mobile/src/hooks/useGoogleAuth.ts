@@ -13,9 +13,14 @@ export interface GoogleUser {
 }
 
 const STORAGE_KEY = 'doc-vault-google-user';
-const CLIENT_ID = '6665982716-qu3h9qa50liccdnkfl2ipgni9ds8spug.apps.googleusercontent.com';
-const REDIRECT_URI = 'com.googleusercontent.apps.6665982716-qu3h9qa50liccdnkfl2ipgni9ds8spug:/oauth2redirect';
-const SCOPES = 'openid email profile https://www.googleapis.com/auth/drive';
+// OAuth client loại iOS trong Google Cloud project DÙNG CHUNG với web Hợp Đồng Online: với scope
+// drive.file, app chỉ thấy file do các client cùng project tạo, nên mobile và web phải chung project.
+// Đổi client thì phải sửa cả URL scheme trong ios/App/App/Info.plist và android/app/src/main/AndroidManifest.xml.
+const CLIENT_ID: string =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID || '6665982716-qu3h9qa50liccdnkfl2ipgni9ds8spug.apps.googleusercontent.com';
+const REDIRECT_URI = `com.googleusercontent.apps.${CLIENT_ID.replace(/\.apps\.googleusercontent\.com$/, '')}:/oauth2redirect`;
+// drive.file (không phải drive): app chỉ tạo/đọc file của chính nó → không phải thẩm định CASA của Google.
+const SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
 
 export function getStoredUser(): GoogleUser | null {
   try {

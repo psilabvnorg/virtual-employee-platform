@@ -1,5 +1,40 @@
 # App Store Submission Checklist — Doc Vault (`com.psi.docvault`)
 
+---
+
+## Version 1.1.0 (build 2) — cập nhật theo task1 (12/2026)
+
+### Đã làm trong code
+- [x] `MARKETING_VERSION = 1.1.0`, `CURRENT_PROJECT_VERSION = 2` (project.pbxproj), `APP_VERSION` trong `src/lib/branding.ts`
+- [x] `viewport-fit=cover` + header dùng chung `AppHeader` (nút back 48×48, chevron + "Quay lại", `padding-top: max(safe-area-inset-top, 12px)`) — sửa lỗi nút back khó bấm, header sát Dynamic Island
+- [x] Thanh tab dưới có `safe-bottom`, mỗi nút cao ≥ 48px
+- [x] Scope Google đổi từ `drive` (restricted, cần thẩm định CASA) sang **`drive.file`** — bỏ màn hình chọn thư mục có sẵn; app tự tạo thư mục gốc `PSI_DOCS` (gắn `appProperties.docvaultRoot=1`)
+- [x] **Privacy manifest** `App/PrivacyInfo.xcprivacy` (đã thêm vào target App → Copy Bundle Resources): không tracking; thu thập Email, User ID (linked), Photos, Other User Content (not linked), mục đích App Functionality
+- [x] Chụp nhiều trang → ghép 1 PDF trên máy → màn hình tag → tải lên; hàng đợi offline v2 (PDF + metadata, tự chuyển dữ liệu v1); trang Tìm kiếm hoạt động (lọc category/năm/quý/loại giấy tờ/type/tên)
+- [x] Chính sách bảo mật (`docs/privacy-policy.html`) cập nhật: `drive.file`, PDF ghép trên máy, file `_docvault_config.json`
+
+### Việc phải làm ngoài code
+- [ ] **Google Cloud — dùng CHUNG một project với web Hợp Đồng Online** (với `drive.file`, client khác project không thấy file của nhau):
+  - OAuth client **iOS** (bundle `com.psilab.docvault`) nằm trong project chung. Nếu tạo client mới: đặt `VITE_GOOGLE_CLIENT_ID` khi build và sửa URL scheme `com.googleusercontent.apps.<id>` trong `Info.plist`
+  - OAuth consent screen: **bỏ scope `.../auth/drive`**, chỉ giữ `drive.file` + `openid email profile` → không còn là restricted scope, không cần CASA
+- [ ] `npm run build -w doc-vault-mobile && npx cap sync ios` (đường dẫn plugin SPM giờ là `../../../../node_modules` vì repo chuyển sang npm workspaces)
+- [ ] Mở Xcode, kiểm tra `PrivacyInfo.xcprivacy` có trong *Build Phases → Copy Bundle Resources*; Archive → Upload
+- [ ] **App Privacy** trên App Store Connect: thêm *Other User Content* (tag, tên tài liệu) cho khớp privacy manifest
+- [ ] **Ảnh chụp màn hình mới** (luồng mới): (1) Trang chủ 4 category, (2) Chọn loại giấy tờ, (3) Chụp nhiều trang, (4) Xem lại trang, (5) Màn hình tag với tên file xem trước, (6) Tìm kiếm có bộ lọc. Bỏ ảnh "Drive Storage Selected" (không còn chọn thư mục)
+- [ ] Mô tả: thay dòng “Choose exactly which Google Drive folder receives your files” bằng “Files are organised automatically: category → year → quarter, named by date, name and type”
+- [ ] **Test trên thiết bị**: iPhone 14 Pro Max (Dynamic Island) và iPhone SE (màn nhỏ, có nút Home): nút back bấm trúng ngay lần đầu, header không bị Dynamic Island che, tab bar không đè thanh home; đăng nhập lại (scope mới) → tạo thư mục → chụp 3 trang → tag → tải lên → mở trên Drive; tắt mạng → lưu offline → bật mạng → tự tải
+- [ ] Người dùng bản 1.0 phải **đăng nhập lại** (scope đổi). File cũ trong thư mục họ tự chọn trước đây vẫn nằm nguyên, nhưng app 1.1 không thấy nữa (giới hạn của `drive.file`)
+
+### What's New (1.1.0)
+```
+• Capture multi-page documents and merge them into a single PDF
+• New categories: Contracts & Invoices (by year/quarter), Certificates, Personal ID, Other
+• Tag documents by type and name — file names are generated automatically
+• Search by category, year, quarter, document type, tag and name
+• Bigger, easier back button; layout fixed for Dynamic Island and small screens
+• Doc Vault now only accesses files it creates in your Google Drive
+```
+
 ## Apple Developer Account
 - [x] Team ID `59TK72Z3PP` confirmed — belongs to Nathan Cheng's Apple Developer account ✅
 - [x] Assigned **Admin** role in App Store Connect ✅
@@ -43,7 +78,7 @@ Extract text from scanned documents with built-in OCR, making your files searcha
 
 SIMPLE & PRIVATE
 • Sign in once with Google — no separate account needed
-• Choose exactly which Google Drive folder receives your files
+• Files are organised automatically: category → year → quarter, named by date, name and type
 • Delete all app data at any time from Settings
 • Available in English and Vietnamese
 

@@ -1,0 +1,34 @@
+# PLACEHOLDER — CHƯA DÙNG. Hiện Hợp Đồng Online chạy bản lite (web tĩnh trên Vercel, xem hopdongonline/DEPLOY.md).
+# Render Blueprint cho bản đầy đủ (Express + SQLite), dùng khi bật lại máy chủ có database.
+# Render → New → Blueprint → chọn repo này. Xem hopdongonline/DEPLOY.md.
+services:
+  - type: web
+    name: hopdongonline
+    runtime: docker
+    dockerfilePath: ./hopdongonline/Dockerfile
+    dockerContext: .
+    # Ổ đĩa bền vững chỉ có ở gói trả phí (Starter trở lên). Gói Free mất toàn bộ dữ liệu mỗi lần deploy.
+    plan: starter
+    region: singapore
+    healthCheckPath: /healthz
+    disk:
+      name: hopdongonline-data
+      mountPath: /data
+      sizeGB: 1
+    buildFilter:
+      paths:
+        - hopdongonline/**
+        - packages/docvault-core/**
+        - package-lock.json
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SECRET_KEY
+        generateValue: true
+      # OAuth client "Web application" trong Google Cloud project DÙNG CHUNG với app Doc Vault
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false

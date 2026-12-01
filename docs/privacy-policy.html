@@ -26,7 +26,7 @@
 <body>
 
   <h1>Privacy Policy</h1>
-  <p class="updated">App: <strong>Doc Vault</strong> &nbsp;|&nbsp; Last updated: June 11, 2026</p>
+  <p class="updated">App: <strong>Doc Vault</strong> &nbsp;|&nbsp; Last updated: December 1, 2026</p>
 
   <p>
     Doc Vault ("the app") is a document scanning and storage app that saves your files directly
@@ -47,16 +47,27 @@
     <li>
       <strong>Google Drive access token</strong> — provided by Google after sign-in.
       Stored locally on your device only. Used to upload and organize files in your
-      Google Drive. Never transmitted to our servers.
+      Google Drive. Never transmitted to our servers. The app requests only the
+      <code>drive.file</code> permission: it can see and change only the files and folders
+      it created itself, and cannot read any other file in your Drive.
     </li>
     <li>
       <strong>Photos and documents</strong> — captured via your device camera or chosen
-      from your photo library. Uploaded directly to your own Google Drive folder.
+      from your photo library (or a PDF you choose). Pages are merged into one PDF on your
+      device and uploaded directly to a folder the app creates in your own Google Drive
+      (default name <code>PSI_DOCS</code>).
       We do not receive, view, or store copies of your documents.
     </li>
     <li>
       <strong>App preferences</strong> (selected language, Drive folder ID) — stored
       locally on your device using browser localStorage. Never transmitted anywhere.
+    </li>
+    <li>
+      <strong>Document tags</strong> (the category, type, name and date you give a document,
+      and any custom tags you add) — written into the file name and file properties of the
+      document in your own Google Drive, and into a settings file <code>_docvault_config.json</code>
+      in the same Drive folder so the Doc Vault app and the Hợp Đồng Online website show the
+      same tags.
     </li>
     <li>
       <strong>Offline queue</strong> — if you capture documents while offline, they are

@@ -3,10 +3,24 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "mobile",
+    "hopdongonline",
+    "backend"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:core": "npm run build -w docvault-core",
+    "test:core": "npm test -w docvault-core",
+    "dev:mobile": "npm run dev -w doc-vault-mobile",
+    "build:mobile": "npm run build -w doc-vault-mobile",
+    "dev:hopdongonline": "npm run dev -w hopdongonline",
+    "start:hopdongonline": "npm start -w hopdongonline",
+    "test:hopdongonline": "npm test -w hopdongonline",
+    "test": "npm run test:core && npm run test:hopdongonline"
   },
   "dependencies": {
     "@react-three/drei": "^9.114.0",

@@ -1,5 +1,11 @@
 import type { MenuSection } from "../types";
 
+// Web phụ "Hợp Đồng Online" (hopdongonline/ trong repo): hiện deploy bản lite (web tĩnh) thành một project
+// Vercel riêng (xem hopdongonline/DEPLOY.md). Platform chỉ đặt link sang.
+// Có domain riêng thì đổi VITE_HOPDONGONLINE_URL thành https://hopdongonline.<domain>, không phải sửa code.
+export const HOPDONGONLINE_URL: string =
+  import.meta.env.VITE_HOPDONGONLINE_URL || "https://hopdongonline.vercel.app";
+
 export const MENU: MenuSection[] = [
   {
     label: "Department",
@@ -41,6 +47,13 @@ export const MENU: MenuSection[] = [
     icon: "Bot",
     children: [
       { label: "Accounting Assistant" },
+    ],
+  },
+  {
+    label: "Apps",
+    icon: "AppWindow",
+    children: [
+      { label: "Hợp Đồng Online", href: HOPDONGONLINE_URL },
     ],
   },
   { label: "Platform Settings", icon: "Settings" },

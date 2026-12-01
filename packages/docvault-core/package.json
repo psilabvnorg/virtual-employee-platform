@@ -1,0 +1,33 @@
+{
+  "name": "docvault-core",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Logic dùng chung cho Doc Vault (mobile) và Hợp Đồng Online (web): phân loại, đặt tên, PDF, Google Drive, tag, tìm kiếm",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "require": "./dist/index.cjs",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./browser": "./dist/docvault-core.global.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["src", "dist"],
+  "scripts": {
+    "build": "node build.mjs",
+    "prepare": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test \"test/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.2"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}
