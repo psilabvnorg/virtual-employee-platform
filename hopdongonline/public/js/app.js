@@ -18,6 +18,7 @@ const ROUTES = [
   [/^\/invoices$/, viewInvoices, 'invoices'],
   [/^\/signatures$/, viewSignatures, 'signatures'],
   [/^\/settings$/, viewSettings, 'settings'],
+  [/^\/folders$/, viewFolders, 'folders'],
   [/^\/ledger$/, viewLedger, 'ledger'],
   [/^\/ledger\/(tk_[0-9a-f]+)$/, viewLedger, 'ledger'],
 ];
@@ -31,6 +32,7 @@ const NAV = [
   ['templates', '#/templates', 'Mẫu hợp đồng', 'file'],
   ['contracts', '#/contracts', 'Kho hợp đồng', 'folder'],
   ['upload', '#/upload', 'Tải tài liệu', 'image'],
+  ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
   ['inbox', '#/inbox', 'Hợp đồng đến', 'inbox'],
   ['invoices', '#/invoices', 'Hoá đơn', 'receipt'],
@@ -46,6 +48,7 @@ const LITE_ROUTES = [
   [/^\/upload$/, viewUpload, 'upload'],
   [/^\/scan$/, viewUpload, 'upload'],
   [/^\/settings$/, viewLiteSettings, 'settings'],
+  [/^\/folders$/, viewFolders, 'folders'],
   [/^\/ledger$/, viewLedger, 'ledger'],
   [/^\/ledger\/(tk_[0-9a-f]+)$/, viewLedger, 'ledger'],
   [/^\/contracts(\/.*)?$/, liteSoon('contracts'), 'contracts'],
@@ -57,6 +60,7 @@ const LITE_ROUTES = [
 const LITE_NAV = [
   ['templates', '#/templates', 'Soạn hợp đồng', 'file'],
   ['upload', '#/upload', 'Tải tài liệu', 'image'],
+  ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
   ['settings', '#/settings', 'Thiết lập', 'settings'],
   ['contracts', '#/contracts', 'Kho hợp đồng', 'folder', 'Sắp có'],

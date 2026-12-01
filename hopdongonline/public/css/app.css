@@ -627,3 +627,9 @@ ul.plain li { display: flex; gap: 8px; align-items: center; justify-content: spa
 .ledger-out { color: var(--bad); }
 table.t tr.ledger-on td { background: var(--brand-soft); }
 @media (max-width: 1000px) { .ledger-layout { grid-template-columns: 1fr; } }
+
+/* ---------- Thư mục Drive ---------- */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.crumbs .sep { color: var(--muted); }
+.folder-list .fl-name { display: inline-flex; align-items: center; gap: 10px; word-break: break-all; }
+.folder-list td:first-child { width: 100%; }

@@ -8,3 +8,6 @@ dist-ssr
 .env.local
 *.log
 tsconfig.tsbuildinfo
+
+# Thư mục làm việc tạm của agent Claude Code
+.claude/worktrees/
