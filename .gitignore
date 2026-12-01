@@ -11,3 +11,6 @@ tsconfig.tsbuildinfo
 
 # Thư mục làm việc tạm của agent Claude Code
 .claude/worktrees/
+
+# Bản lite Hợp Đồng Online chép vào platform lúc build (scripts/copy-hopdongonline.mjs)
+public/online-contract/

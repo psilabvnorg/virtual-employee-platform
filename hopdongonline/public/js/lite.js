@@ -52,7 +52,7 @@ function liteProfile() {
 
 async function liteTemplates() {
   if (!lite.templates) {
-    const res = await fetch('/data/templates.json', { cache: 'no-cache' });
+    const res = await fetch('data/templates.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error('Không tải được danh sách mẫu hợp đồng.');
     lite.templates = await res.json();
   }
@@ -247,7 +247,7 @@ function loadHtml2canvas() {
   if (window.html2canvas) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/js/vendor/html2canvas.min.js';
+    s.src = 'js/vendor/html2canvas.min.js';
     s.onload = () => resolve();
     s.onerror = () => reject(new Error('Không tải được thư viện xuất PDF.'));
     document.head.appendChild(s);

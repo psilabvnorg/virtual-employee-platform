@@ -185,7 +185,7 @@ async function detectLite() {
   if (HDO_CONFIG.mode === 'lite') return true;
   if (HDO_CONFIG.mode === 'full') return false;
   try {
-    const res = await fetch('/api/config', { credentials: 'same-origin' });
+    const res = await fetch('api/config', { credentials: 'same-origin' });
     return !(res.ok && (res.headers.get('content-type') || '').includes('application/json'));
   } catch {
     return true;
