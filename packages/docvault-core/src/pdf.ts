@@ -20,6 +20,8 @@ export interface JpegPage {
   bytes: Uint8Array;
   width: number;
   height: number;
+  /** Chỉ với pageSize 'image': số điểm ảnh trên mỗi inch (mặc định 150) → khổ trang = kích thước ảnh / dpi. */
+  dpi?: number;
 }
 
 /**
@@ -50,9 +52,10 @@ export function buildPdf(pages: readonly JpegPage[], { pageSize = 'a4' }: { page
   pages.forEach((img, i) => {
     let pw: number, ph: number, dw: number, dh: number;
     if (pageSize === 'image') {
-      // Trang vừa khít ảnh, coi ảnh là 150 dpi.
-      pw = dw = (img.width * 72) / 150;
-      ph = dh = (img.height * 72) / 150;
+      // Trang vừa khít ảnh, mặc định coi ảnh là 150 dpi.
+      const dpi = img.dpi ?? 150;
+      pw = dw = (img.width * 72) / dpi;
+      ph = dh = (img.height * 72) / dpi;
     } else {
       [pw, ph] = img.width > img.height ? [A4[1], A4[0]] : [A4[0], A4[1]];
       const margin = 14;

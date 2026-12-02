@@ -14,7 +14,8 @@ const ROUTES = [
   [/^\/assistant\/(\d+)$/, viewAssistant, 'assistant'],
   [/^\/upload$/, viewUpload, 'upload'],
   [/^\/bulk$/, viewBulk, 'bulk'],
-  [/^\/scan$/, viewUpload, 'upload'], // trang "Ảnh → PDF" cũ đã gộp vào "Tải tài liệu"
+  [/^\/compress$/, viewCompress, 'compress'],
+  [/^\/scan$/, viewUpload, 'upload'], // trang "Ảnh → PDF" cũ đã gộp vào "Lưu tài liệu"
   [/^\/inbox$/, viewInbox, 'inbox'],
   [/^\/invoices$/, viewInvoices, 'invoices'],
   [/^\/signatures$/, viewSignatures, 'signatures'],
@@ -32,8 +33,9 @@ const NAV = [
   ['assistant', '#/assistant', 'Trợ lý AI', 'sparkles', 'AI'],
   ['templates', '#/templates', 'Mẫu hợp đồng', 'file'],
   ['contracts', '#/contracts', 'Kho hợp đồng', 'folder'],
-  ['upload', '#/upload', 'Tải tài liệu', 'image'],
-  ['bulk', '#/bulk', 'Tải hàng loạt', 'archive'],
+  ['upload', '#/upload', 'Lưu tài liệu', 'image'],
+  ['bulk', '#/bulk', 'Lưu hàng loạt', 'archive'],
+  ['compress', '#/compress', 'Nén PDF / ảnh', 'compress'],
   ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
   ['inbox', '#/inbox', 'Hợp đồng đến', 'inbox'],
@@ -49,6 +51,7 @@ const LITE_ROUTES = [
   [/^\/contracts\/new$/, viewEditor, 'templates'],
   [/^\/upload$/, viewUpload, 'upload'],
   [/^\/bulk$/, viewBulk, 'bulk'],
+  [/^\/compress$/, viewCompress, 'compress'],
   [/^\/scan$/, viewUpload, 'upload'],
   [/^\/settings$/, viewLiteSettings, 'settings'],
   [/^\/folders$/, viewFolders, 'folders'],
@@ -62,8 +65,9 @@ const LITE_ROUTES = [
 ];
 const LITE_NAV = [
   ['templates', '#/templates', 'Soạn hợp đồng', 'file'],
-  ['upload', '#/upload', 'Tải tài liệu', 'image'],
-  ['bulk', '#/bulk', 'Tải hàng loạt', 'archive'],
+  ['upload', '#/upload', 'Lưu tài liệu', 'image'],
+  ['bulk', '#/bulk', 'Lưu hàng loạt', 'archive'],
+  ['compress', '#/compress', 'Nén PDF / ảnh', 'compress'],
   ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
   ['settings', '#/settings', 'Thiết lập', 'settings'],

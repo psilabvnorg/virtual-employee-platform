@@ -5,3 +5,4 @@ export * from './drive.ts';
 export * from './tags.ts';
 export * from './search.ts';
 export * from './ledger/index.ts';
+export * from './compress.ts';

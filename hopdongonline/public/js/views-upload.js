@@ -1,5 +1,5 @@
 'use strict';
-/* Tải tài liệu: cùng luồng với app Doc Vault trên điện thoại, dùng chung docvault-core (window.DocVault).
+/* Lưu tài liệu: cùng luồng với app Doc Vault trên điện thoại, dùng chung docvault-core (window.DocVault).
    Loại tài liệu → ảnh / PDF (thả, dán, chọn nhiều) → sắp xếp, xoay trang → gắn tag → ghép PDF trên trình duyệt
    → tải thẳng lên Google Drive, đặt tên và xếp thư mục theo đúng quy tắc chung.
    Gộp luôn trang "Ảnh → PDF" cũ: vẫn tải PDF về máy, lưu vào kho hợp đồng / hoá đơn, OCR được. */
@@ -33,7 +33,7 @@ async function viewUpload(root, params, query) {
   let ocrRunning = false;
 
   root.innerHTML = `
-    <div class="page-h"><div><h1>Tải tài liệu</h1>
+    <div class="page-h"><div><h1>Lưu tài liệu</h1>
       <div class="sub">Ảnh chụp, bản scan hoặc PDF có sẵn → ghép 1 PDF → gắn tag → lưu vào Google Drive, đặt tên và xếp thư mục giống hệt app Doc Vault trên điện thoại.</div></div></div>
     ${
       connected
@@ -450,7 +450,7 @@ async function viewUpload(root, params, query) {
         const { file, pages } = await buildPdf(button);
         const m = meta(skip);
         button.textContent = 'Đang tải lên Drive…';
-        const up = await d.uploadDoc({ rootId, meta: m, pdf: file, description: 'Hợp Đồng Online (Tải tài liệu)' });
+        const up = await d.uploadDoc({ rootId, meta: m, pdf: file, description: 'Hợp Đồng Online (Lưu tài liệu)' });
         showResult(up, pages, m);
         toast('Đã lưu lên Google Drive.', 'ok');
       } finally {

@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
-import { Directory, Filesystem } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
 import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { TabBar } from '../components/TabBar';
@@ -11,6 +10,8 @@ import { CameraIcon, GalleryIcon, IconTile, PdfHeroArt } from '../components/Pdf
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { pickFromGallery, takePage } from '../lib/capture';
 import type { PageItem } from '../lib/draft';
+import { shareFiles } from '../lib/share';
+import { setCompressInput } from './Compress';
 
 /**
  * Ảnh → PDF: công cụ độc lập, không cần đăng nhập / Drive.
@@ -31,34 +32,6 @@ function defaultName() {
 function fmtSize(bytes: number) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1] || '');
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
-}
-
-/** Mở bảng chia sẻ cho file PDF (điện thoại); trên trình duyệt thì chia sẻ nếu được, không thì tải về. */
-async function sharePdf(blob: Blob, fileName: string) {
-  if (Capacitor.isNativePlatform()) {
-    const { uri } = await Filesystem.writeFile({ path: fileName, data: await blobToBase64(blob), directory: Directory.Cache });
-    await Share.share({ title: fileName, files: [uri], dialogTitle: fileName });
-    return;
-  }
-  const file = new File([blob], fileName, { type: 'application/pdf' });
-  if (navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file], title: fileName });
-    return;
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file);
-  a.download = fileName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-}
-
 function IconButton({ label, onClick, disabled, children, danger }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode; danger?: boolean }) {
   return (
     <button
@@ -76,6 +49,7 @@ function IconButton({ label, onClick, disabled, children, danger }: { label: str
 
 export default function PdfTool() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [pages, setPagesState] = useState<PageItem[]>(keptPages);
   const [name, setNameState] = useState(keptName || defaultName());
   const [busy, setBusy] = useState('');
@@ -150,7 +124,7 @@ export default function PdfTool() {
   async function share() {
     if (!result) return;
     try {
-      await sharePdf(result.blob, fileName);
+      await shareFiles([{ blob: result.blob, name: fileName }]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!/cancel|abort/i.test(msg)) setError(msg);
@@ -216,6 +190,18 @@ export default function PdfTool() {
               </span>
               <span className="text-2xl text-faint" aria-hidden="true">›</span>
             </button>
+            <button
+              type="button"
+              onClick={() => navigate('/compress')}
+              className="w-full min-h-[68px] rounded-3xl px-4 flex items-center gap-3 text-left bg-card/70 text-fg border border-dashed border-accent/40 active:scale-[0.98] transition-transform"
+            >
+              <span className="w-11 h-11 shrink-0 rounded-xl grid place-items-center bg-accent/10 text-accent text-xl" aria-hidden="true">🗜️</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-bold">{t('compress_entry')}</span>
+                <span className="block text-xs text-dim">{t('compress_entry_sub')}</span>
+              </span>
+              <span className="text-2xl text-faint" aria-hidden="true">›</span>
+            </button>
           </>
         ) : (
           <>
@@ -278,6 +264,16 @@ export default function PdfTool() {
                 </div>
                 <button type="button" onClick={share} className="w-full min-h-[52px] bg-accent text-on-accent font-bold rounded-2xl active:opacity-80">
                   📤 {t('pdf_share')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompressInput([{ blob: result.blob, name: fileName }]);
+                    navigate('/compress');
+                  }}
+                  className="w-full min-h-[48px] bg-card text-fg font-semibold rounded-2xl text-sm border border-line active:opacity-80"
+                >
+                  🗜️ {t('compress_this')} ({fmtSize(result.blob.size)})
                 </button>
                 {!Capacitor.isNativePlatform() && (
                   <a href={result.url} target="_blank" rel="noopener" className="block text-center text-accent text-sm underline underline-offset-2 min-h-[40px] leading-[40px]">

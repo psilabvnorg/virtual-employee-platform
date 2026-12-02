@@ -154,7 +154,7 @@ async function main() {
   const dbText = ['app.db', 'app.db-wal'].map((n) => { try { return fs.readFileSync(path.join(dataDir, n), 'latin1'); } catch { return ''; } }).join('');
   assert.ok(!dbText.includes('secret-dung') && !dbText.includes('rt_good'), 'Client Secret và refresh token được mã hoá trong CSDL');
 
-  // Token cho trang "Tải tài liệu" (trình duyệt tải thẳng lên Drive bằng docvault-core)
+  // Token cho trang "Lưu tài liệu" (trình duyệt tải thẳng lên Drive bằng docvault-core)
   r = await call('GET', '/gdrive/token');
   assert.equal(r.status, 200);
   assert.ok(r.data.accessToken.startsWith('at_'));

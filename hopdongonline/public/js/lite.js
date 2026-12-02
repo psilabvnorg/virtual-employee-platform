@@ -4,7 +4,7 @@
  * Còn dùng được:
  *   - Mẫu hợp đồng hệ thống (public/data/templates.json) → soạn, điền bên A/B → xem trước
  *   - In, tải PDF, lưu PDF lên Google Drive (đúng quy tắc đặt tên / thư mục của docvault-core)
- *   - Tải tài liệu (ảnh / PDF → Drive), tag dùng chung với app Doc Vault
+ *   - Lưu tài liệu (ảnh / PDF → Drive), tag dùng chung với app Doc Vault
  *   - Hồ sơ công ty (tự điền bên A) lưu trên trình duyệt
  * Tạm ẩn (cần database): tài khoản, kho hợp đồng, gửi đối tác ký, hợp đồng đến, hoá đơn, chữ ký & con dấu,
  * trợ lý AI, mẫu của tôi.
@@ -177,7 +177,7 @@ function liteSoon(key) {
       <div class="card lite-soon"><span class="tag-soon">Sắp có</span>
         <h2>${esc(title)}</h2><p>${esc(desc)}</p>
         <p class="muted small">Tính năng này cần máy chủ có database nên tạm thời chưa bật. Hiện bạn vẫn có thể soạn hợp đồng từ mẫu, xuất PDF và lưu tài liệu lên Google Drive.</p>
-        <div class="actions"><a class="btn primary" href="#/templates">Soạn hợp đồng từ mẫu</a><a class="btn" href="#/upload">Tải tài liệu lên Drive</a></div></div>`;
+        <div class="actions"><a class="btn primary" href="#/templates">Soạn hợp đồng từ mẫu</a><a class="btn" href="#/upload">Lưu tài liệu lên Drive</a></div></div>`;
   };
 }
 

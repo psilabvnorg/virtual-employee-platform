@@ -30,7 +30,7 @@ Lần đầu vào, bấm **Tạo tài khoản**, rồi điền **Thiết lập �
 | Ký, đóng dấu | **Chữ ký & con dấu**: ký tay trên màn hình hoặc tải ảnh scan (tự tách nền trắng). Trong hợp đồng bấm **Ký & đóng dấu**. |
 | Gửi đối tác | **Gửi cho đối tác ký** tạo liên kết riêng. Đối tác có tài khoản thì thấy trong **Hợp đồng đến** và ký bằng chữ ký, con dấu đã lưu; chưa có tài khoản vẫn ký được ngay trên liên kết. |
 | Lưu trữ hợp đồng cũ | **Tải lên bản scan** (PDF). Mọi hợp đồng được xếp vào thư mục theo 3 cách: **Năm → Quý → Tháng ký**, **Loại hợp đồng → Năm**, **Năm → Phòng ban → Loại**; có tìm kiếm và lọc. Thanh bên trái có mục **Thư mục** để vào nhanh theo loại hợp đồng hoặc theo năm. Danh sách loại hợp đồng và phòng ban sửa được ở **Thiết lập**. |
-| Giấy tờ chỉ có ảnh chụp / PDF rời | **Tải tài liệu** (luồng giống app điện thoại, thay trang "Ảnh → PDF" cũ): chọn loại tài liệu (Hợp đồng & Hoá đơn → loại giấy tờ; Chứng chỉ; Giấy tờ tuỳ thân; Khác) → thả / dán (Ctrl+V) nhiều ảnh hoặc chọn một PDF → sắp xếp, xoay trang → gắn tag (type, tên gợi nhớ, ngày; xem trước tên file) → **Tải lên Google Drive**. PDF ghép ngay trên trình duyệt. Vẫn tải PDF về máy, lưu vào kho hợp đồng / thành hoá đơn và **OCR** được. |
+| Giấy tờ chỉ có ảnh chụp / PDF rời | **Lưu tài liệu** (luồng giống app điện thoại, thay trang "Ảnh → PDF" cũ): chọn loại tài liệu (Hợp đồng & Hoá đơn → loại giấy tờ; Chứng chỉ; Giấy tờ tuỳ thân; Khác) → thả / dán (Ctrl+V) nhiều ảnh hoặc chọn một PDF → sắp xếp, xoay trang → gắn tag (type, tên gợi nhớ, ngày; xem trước tên file) → **Tải lên Google Drive**. PDF ghép ngay trên trình duyệt. Vẫn tải PDF về máy, lưu vào kho hợp đồng / thành hoá đơn và **OCR** được. |
 | Sao lưu lên Google Drive | **Thiết lập → Google Drive**: kết nối tài khoản Google. Thư mục gốc `PSI_DOCS` dùng chung với app Doc Vault, xếp `Hop_dong_va_hoa_don/<năm>/<Qn>/`, tên file `yyyymmdd_tên-type-loại_giấy_tờ.pdf`. Hợp đồng điện tử lên Drive dạng **PDF** khi **hai bên đã ký đủ**; bản scan và hoá đơn lên ngay. Hợp đồng lao động đã ký → nhắc tải kèm CCCD. **Phụ lục** tạo từ trang chi tiết hợp đồng. |
 | Hoá đơn | **Hoá đơn**: lưu PDF, gắn với hợp đồng, theo dõi đã/chưa thanh toán. Trang hợp đồng hiện các hoá đơn liên quan và tổng đã xuất so với giá trị hợp đồng. |
 
@@ -63,7 +63,7 @@ server/taxonomy.js hợp đồng / hoá đơn → tên file, thư mục theo doc
 server/pdf.js     xuất hợp đồng điện tử ra PDF bằng Chromium không giao diện (Puppeteer)
 server/secret.js  mã hoá API key của người dùng (AES-256-GCM)
 public/           giao diện (HTML/CSS/JS thuần, không cần build); /js/docvault-core.js do máy chủ phục vụ từ packages/docvault-core
-public/js/views-upload.js  trang "Tải tài liệu" (luồng giống app Doc Vault)
+public/js/views-upload.js  trang "Lưu tài liệu" (luồng giống app Doc Vault)
 test/smoke.js     kiểm thử toàn luồng (AI chạy qua máy chủ Claude giả lập test/mock-claude.js)
 test/gdrive.js    kiểm thử quy tắc tên file / thư mục / trùng tên và đồng bộ Google Drive (máy chủ Google giả lập test/mock-google.js)
 ```

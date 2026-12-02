@@ -9,7 +9,7 @@ sang bản lite (`public/js/lite.js`):
 |---|---|
 | Mẫu hợp đồng hệ thống → soạn, điền bên A/B → xem trước | Đăng nhập tài khoản, mẫu của tôi |
 | In, **Tải PDF**, **Lưu PDF lên Google Drive** (PDF dựng trên trình duyệt) | Kho hợp đồng, phụ lục, tự đồng bộ |
-| **Tải tài liệu**: ảnh / PDF → Drive, tag dùng chung với app Doc Vault | Gửi đối tác ký, Hợp đồng đến, chữ ký & con dấu |
+| **Lưu tài liệu**: ảnh / PDF → Drive, tag dùng chung với app Doc Vault | Gửi đối tác ký, Hợp đồng đến, chữ ký & con dấu |
 | Hồ sơ công ty (tự điền bên A) — lưu trên trình duyệt | Hoá đơn, Trợ lý AI, OCR |
 
 Deploy lên Vercel (project riêng, không đụng platform 3D):
@@ -90,7 +90,7 @@ Trong project chung:
      - `https://<host hopdongonline>/api/gdrive/callback` (đúng đường dẫn trong `server/api.js`, ví dụ `https://hopdongonline.onrender.com/api/gdrive/callback`)
      - `http://localhost:3000/api/gdrive/callback` cho máy dev
    - Authorized JavaScript origins:
-     - `https://<host hopdongonline>` — trang **Tải tài liệu** gọi Drive API thẳng từ trình duyệt bằng token máy chủ cấp
+     - `https://<host hopdongonline>` — trang **Lưu tài liệu** gọi Drive API thẳng từ trình duyệt bằng token máy chủ cấp
      - `https://virtual-employee-platform.vercel.app` (nếu sau này platform gọi Drive)
      - `http://localhost:3000`
    - Ghi Client ID / Secret vào `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.

@@ -85,3 +85,12 @@ test('readExifDate: không phải JPEG hoặc không có EXIF thì trả null', 
   assert.equal(readExifDate(Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2])), null);
   assert.equal(readExifDate(new Uint8Array()), null);
 });
+
+test('buildPdf: pageSize image theo dpi của từng trang (giữ khổ giấy khi nén)', () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  const text = new TextDecoder('latin1').decode(
+    buildPdf([{ bytes: jpeg, width: 600, height: 300, dpi: 300 }, { bytes: jpeg, width: 300, height: 150 }], { pageSize: 'image' }),
+  );
+  assert.match(text, /\/MediaBox \[0 0 144 72\]/); // 600 px / 300 dpi = 2 inch = 144 pt
+  assert.match(text, /\/MediaBox \[0 0 144 72\][\s\S]*\/MediaBox \[0 0 144 72\]/); // mặc định 150 dpi: 300 px = 2 inch
+});

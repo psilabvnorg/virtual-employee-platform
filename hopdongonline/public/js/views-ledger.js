@@ -1,7 +1,7 @@
 'use strict';
 /* Thu chi: sổ Google Sheets dùng chung với app Doc Vault trên điện thoại (docvault-core/ledger → window.DocVault).
    Trình duyệt gọi thẳng Google Sheets / Drive bằng token ngắn hạn (quyền drive.file) — cùng cách trang
-   "Tải tài liệu" đang làm, nên chạy được cả bản lite (web tĩnh) lẫn bản có máy chủ.
+   "Lưu tài liệu" đang làm, nên chạy được cả bản lite (web tĩnh) lẫn bản có máy chủ.
    Vị trí sổ nằm trong _docvault_config.json (khoá "ledger"): tạo sổ ở web thì điện thoại dùng theo và ngược lại. */
 
 const LEDGER_LAST_KEY = 'hdo-ledger-last';

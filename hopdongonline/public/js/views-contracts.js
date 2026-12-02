@@ -284,7 +284,7 @@ async function viewContracts(root, params, query) {
   const crumbs = levels.filter((l) => filter[l]).map((l) => treeLabel(l, filter[l])).join(' › ') || 'Tất cả hợp đồng';
   root.innerHTML = `
     <div class="page-h"><div><h1>Kho hợp đồng</h1><div class="sub">${esc(crumbs)} · ${list.length} hợp đồng</div></div>
-      <div class="actions"><a class="btn primary" href="#/templates">Soạn hợp đồng mới</a><button class="btn" data-act="upload">Tải lên bản scan</button><a class="btn" href="#/upload">Tải tài liệu (ảnh / PDF)</a></div></div>
+      <div class="actions"><a class="btn primary" href="#/templates">Soạn hợp đồng mới</a><button class="btn" data-act="upload">Tải lên bản scan</button><a class="btn" href="#/upload">Lưu tài liệu (ảnh / PDF)</a></div></div>
     <div class="browser">
       <div class="card tree">
         <div class="tabs tree-tabs">${Object.entries(TREE_MODES)

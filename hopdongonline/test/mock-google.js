@@ -61,7 +61,7 @@ function start(port) {
     req.on('end', () => {
       const raw = Buffer.concat(chunks);
       const p = url.pathname;
-      // Trình duyệt (trang "Tải tài liệu") gọi thẳng Drive API: Google trả lời preflight CORS như thế này.
+      // Trình duyệt (trang "Lưu tài liệu") gọi thẳng Drive API: Google trả lời preflight CORS như thế này.
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
           'access-control-allow-origin': '*',

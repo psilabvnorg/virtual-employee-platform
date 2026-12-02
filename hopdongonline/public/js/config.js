@@ -4,7 +4,7 @@
  * mode:
  *   'auto' (mặc định) — có máy chủ Express (/api trả lời) thì chạy đầy đủ, không có thì chạy bản "lite".
  *   'lite'            — web tĩnh: không đăng nhập, không database. Soạn hợp đồng từ mẫu, xuất PDF, lưu PDF lên
- *                       Google Drive, Tải tài liệu. Hồ sơ công ty lưu trên trình duyệt.
+ *                       Google Drive, Lưu tài liệu. Hồ sơ công ty lưu trên trình duyệt.
  *   'full'            — luôn dùng máy chủ.
  *
  * googleClientId: OAuth client "Web application" trong Google Cloud project DÙNG CHUNG với app Doc Vault

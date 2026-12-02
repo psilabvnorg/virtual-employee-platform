@@ -8,7 +8,7 @@ const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY);
 
-// Trang "Tải tài liệu" gọi thẳng Google Drive API từ trình duyệt (docvault-core, quyền drive.file).
+// Trang "Lưu tài liệu" gọi thẳng Google Drive API từ trình duyệt (docvault-core, quyền drive.file).
 const googleOrigins = [...new Set(['https://www.googleapis.com', new URL(GOOGLE_API).origin])].join(' ');
 
 app.use((req, res, next) => {

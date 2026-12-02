@@ -652,7 +652,7 @@ function linkFor(itemKey) {
 }
 
 /**
- * Access token ngắn hạn + thư mục gốc cho giao diện web: trang "Tải tài liệu" tải thẳng PDF từ trình duyệt
+ * Access token ngắn hạn + thư mục gốc cho giao diện web: trang "Lưu tài liệu" tải thẳng PDF từ trình duyệt
  * lên Drive bằng docvault-core (cùng mã với app điện thoại). Token chỉ có quyền drive.file.
  */
 async function browserSession(userId, { force = false } = {}) {

@@ -5,6 +5,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import Home from './pages/Home';
 import PdfTool from './pages/PdfTool';
+import Compress from './pages/Compress';
 import DocType from './pages/DocType';
 import Capture from './pages/Capture';
 import Review from './pages/Review';
@@ -71,6 +72,7 @@ export default function App() {
         <Route path="/onboard" element={<Onboard onComplete={() => setOnboarded(true)} />} />
         <Route path="/" element={guard(<Home />)} />
         <Route path="/pdf" element={guard(<PdfTool />)} />
+        <Route path="/compress" element={guard(<Compress />)} />
         <Route path="/doctype" element={guard(<DocType />)} />
         <Route path="/capture" element={guard(<Capture />)} />
         <Route path="/review" element={guard(<Review />)} />

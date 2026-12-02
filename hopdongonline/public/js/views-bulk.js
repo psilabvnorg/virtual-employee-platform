@@ -1,5 +1,5 @@
 'use strict';
-/* Tải hàng loạt: nhiều tệp một lúc, điền thông tin như bảng tính rồi tải hết lên Google Drive.
+/* Lưu hàng loạt: nhiều tệp một lúc, điền thông tin như bảng tính rồi tải hết lên Google Drive.
    - Mỗi tệp là một tài liệu (một dòng). Ảnh → PDF 1 trang (ghép trên trình duyệt), PDF giữ nguyên.
    - Sửa từng ô, dán cả vùng ô copy từ Excel / Google Sheets, "điền xuống" cả cột, áp dụng cho các dòng đã chọn.
    - Tên file, thư mục, chống trùng, appProperties: dùng chung docvault-core với app Doc Vault. */
@@ -33,7 +33,7 @@ async function viewBulk(root) {
   let uploading = false;
 
   root.innerHTML = `
-    <div class="page-h"><div><h1>Tải hàng loạt</h1>
+    <div class="page-h"><div><h1>Lưu hàng loạt</h1>
       <div class="sub">Thả nhiều tệp một lúc, điền thông tin như bảng tính (dán được từ Excel / Google Sheets), rồi tải tất cả lên Google Drive.</div></div>
       <div class="actions"><a class="btn" href="#/upload">Tải từng tài liệu (ghép nhiều trang)</a></div></div>
     ${connected ? '' : `<div class="banner warn small">Chưa kết nối Google Drive. <a href="#/settings">Đăng nhập Google ở Thiết lập</a> để tải lên.</div>`}

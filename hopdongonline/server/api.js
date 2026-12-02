@@ -393,7 +393,7 @@ router.post('/gdrive/sync', auth, async (req, res) => {
   res.json(gdrive.status(req.user.id));
 });
 
-// Token ngắn hạn cho trang "Tải tài liệu": trình duyệt tải PDF thẳng lên Drive bằng docvault-core.
+// Token ngắn hạn cho trang "Lưu tài liệu": trình duyệt tải PDF thẳng lên Drive bằng docvault-core.
 router.get('/gdrive/token', auth, async (req, res) => {
   rateLimit(req, 120, 10 * 60 * 1000, `gtoken:${req.user.id}`);
   try {

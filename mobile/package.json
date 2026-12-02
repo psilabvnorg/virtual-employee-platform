@@ -21,6 +21,7 @@
     "docvault-core": "*",
     "i18next": "^26.3.0",
     "idb": "^8.0.0",
+    "pdfjs-dist": "^4.10.38",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^17.0.8",

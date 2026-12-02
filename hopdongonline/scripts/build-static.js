@@ -33,4 +33,10 @@ if (fs.existsSync(`${core}.map`)) fs.copyFileSync(`${core}.map`, path.join(PUB, 
 fs.mkdirSync(path.join(PUB, 'js', 'vendor'), { recursive: true });
 fs.copyFileSync(require.resolve('html2canvas/dist/html2canvas.min.js'), path.join(PUB, 'js', 'vendor', 'html2canvas.min.js'));
 
-console.log(`build-static: ${templates.length} mẫu → public/data/templates.json, docvault-core.js, vendor/html2canvas.min.js`);
+// pdf.js (bản legacy, chạy được trên trình duyệt cũ) cho trang "Nén PDF / ảnh". Đổi đuôi .mjs → .js để máy chủ tĩnh
+// nào cũng trả đúng kiểu JavaScript (import() động và Worker module cần đúng MIME).
+const pdfjsDir = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build');
+fs.mkdirSync(path.join(PUB, 'js', 'vendor', 'pdfjs'), { recursive: true });
+for (const f of ['pdf.min', 'pdf.worker.min']) fs.copyFileSync(path.join(pdfjsDir, `${f}.mjs`), path.join(PUB, 'js', 'vendor', 'pdfjs', `${f}.js`));
+
+console.log(`build-static: ${templates.length} mẫu → public/data/templates.json, docvault-core.js, vendor/html2canvas.min.js, vendor/pdfjs/`);

@@ -359,6 +359,8 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   send: '<path d="M4 12l16-8-6 16-3-7z"/>',
   archive: '<path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/>',
+  download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  compress: '<path d="M8 3v5l4 3 4-3V3M8 21v-5l4-3 4 3v5"/><path d="M4 12h3M17 12h3"/>',
   image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/>',
   coins: '<circle cx="9" cy="9" r="5"/><path d="M14.5 10.2A5 5 0 1115 20a5 5 0 01-4.6-3"/>',
 };

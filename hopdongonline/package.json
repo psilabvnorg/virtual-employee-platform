@@ -20,6 +20,7 @@
     "express": "^5.1.0",
     "html2canvas": "^1.4.1",
     "multer": "^2.0.2",
+    "pdfjs-dist": "^4.10.38",
     "puppeteer": "^24.0.0"
   }
 }
