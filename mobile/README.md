@@ -30,14 +30,12 @@ Trang chủ: 4 category (Hợp đồng & Hoá đơn · Chứng chỉ · Giấy t
 
 | Route | Trang |
 |---|---|
-| `/` | `pages/Home.tsx` |
+| `/` | `pages/Home.tsx` — trang **Thư mục**: nửa trên chọn loại tài liệu để tải lên, nửa dưới `components/FolderBrowser.tsx` (tìm kiếm + duyệt thư mục trên Drive). `/folder`, `/search` cũ chuyển về đây |
 | `/doctype` | `pages/DocType.tsx` |
 | `/capture` | `pages/Capture.tsx` (`lib/capture.ts`: `Camera.takePhoto`, `Camera.chooseFromGallery`, chọn PDF) |
 | `/review` | `pages/Review.tsx` |
 | `/tags` | `pages/Tags.tsx` |
 | `/done` | `pages/Done.tsx` |
-| `/search` | `pages/Search.tsx` (lọc category, năm, quý, loại giấy tờ, type, tên — chỉ dùng Drive API) |
-| `/folder` | `pages/Folders.tsx` (duyệt thư mục trên Drive từ thư mục gốc, mở file / thư mục trên Drive) |
 | `/settings` | `pages/Settings.tsx` (thư mục gốc, "Tạo thư mục gốc mới", hàng đợi offline) |
 
 Tài liệu đang làm dở nằm trong `lib/draft.ts` (ngoài React) nên quay lại trang trước không mất ảnh.

@@ -74,21 +74,21 @@ export default function Capture() {
         onBack={hasContent(draft) ? () => setConfirmDiscard(true) : undefined}
         right={
           draft.pages.length > 0 && (
-            <span className="mr-2 bg-accent text-ink text-xs font-bold px-2.5 py-1 rounded-full">{t('pages', { count: draft.pages.length })}</span>
+            <span className="mr-2 bg-accent text-on-accent text-xs font-bold px-2.5 py-1 rounded-full">{t('pages', { count: draft.pages.length })}</span>
           )
         }
       />
 
       <div className="flex-1 overflow-y-auto px-4 pt-3">
-        {error && <p className="mb-3 text-red-400 text-sm bg-red-950/40 rounded-xl px-3 py-2 break-words">{error}</p>}
+        {error && <p className="mb-3 text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
 
         {draft.picked ? (
-          <div className="bg-surface rounded-3xl p-5 flex items-center gap-4 border border-white/5">
+          <div className="bg-surface rounded-3xl p-5 flex items-center gap-4 border border-fg/5">
             <div className="w-14 h-16 rounded-lg bg-red-600 text-white font-black flex items-center justify-center text-sm shrink-0">PDF</div>
             <div className="min-w-0">
               <p className="text-xs text-accent uppercase tracking-widest font-mono">{t('pdf_selected')}</p>
-              <p className="text-white font-semibold truncate">{draft.picked.name}</p>
-              <p className="text-gray-500 text-xs">{fmtSize(draft.picked.blob.size)}</p>
+              <p className="text-fg font-semibold truncate">{draft.picked.name}</p>
+              <p className="text-dim text-xs">{fmtSize(draft.picked.blob.size)}</p>
             </div>
           </div>
         ) : last ? (
@@ -101,7 +101,7 @@ export default function Capture() {
             {draft.pages.length > 1 && (
               <div className="flex gap-2 overflow-x-auto no-scrollbar mt-3 pb-1">
                 {draft.pages.map((p, i) => (
-                  <div key={p.id} className="relative shrink-0 w-14 h-[72px] rounded-lg overflow-hidden bg-surface border border-white/10">
+                  <div key={p.id} className="relative shrink-0 w-14 h-[72px] rounded-lg overflow-hidden bg-surface border border-fg/10">
                     <img src={p.url} alt="" className="w-full h-full object-cover" style={{ rotate: `${p.rotate}deg` }} />
                     <span className="absolute bottom-0 inset-x-0 text-center text-[10px] bg-black/60 text-white">{i + 1}</span>
                   </div>
@@ -112,7 +112,7 @@ export default function Capture() {
         ) : (
           <div className="flex flex-col items-center text-center gap-3 pt-10 px-2">
             <span className="text-6xl">📄</span>
-            <p className="text-gray-400 text-sm leading-relaxed">{t('capture_empty')}</p>
+            <p className="text-dim text-sm leading-relaxed">{t('capture_empty')}</p>
           </div>
         )}
       </div>
@@ -120,36 +120,36 @@ export default function Capture() {
       <div className="px-4 pt-3 pb-4 safe-bottom space-y-3 bg-ink">
         {draft.picked ? (
           <>
-            <button type="button" onClick={() => navigate('/tags')} className="w-full min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-base active:opacity-80">
+            <button type="button" onClick={() => navigate('/tags')} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
               ✓ {t('onboard_next')}
             </button>
-            <button type="button" onClick={() => setPickedPdf(null)} className="w-full min-h-[48px] bg-surface text-white font-semibold rounded-2xl text-sm active:opacity-80">
+            <button type="button" onClick={() => setPickedPdf(null)} className="w-full min-h-[48px] bg-surface text-fg font-semibold rounded-2xl text-sm active:opacity-80">
               {t('remove_pdf')}
             </button>
           </>
         ) : draft.pages.length > 0 ? (
           <>
             <div className="flex gap-3">
-              <button type="button" onClick={shoot} className="flex-1 min-h-[56px] bg-surface text-white font-semibold rounded-2xl text-sm active:opacity-80 border border-muted">
+              <button type="button" onClick={shoot} className="flex-1 min-h-[56px] bg-surface text-fg font-semibold rounded-2xl text-sm active:opacity-80 border border-muted">
                 📷 {t('take_next')}
               </button>
-              <button type="button" onClick={() => navigate('/review')} className="flex-1 min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-sm active:opacity-80">
+              <button type="button" onClick={() => navigate('/review')} className="flex-1 min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-sm active:opacity-80">
                 ✓ {t('done_capturing')}
               </button>
             </div>
-            <button type="button" onClick={gallery} className="w-full min-h-[48px] text-gray-300 text-sm font-medium rounded-2xl active:bg-white/5">
+            <button type="button" onClick={gallery} className="w-full min-h-[48px] text-fg2 text-sm font-medium rounded-2xl active:bg-fg/5">
               🖼 {t('pick_gallery')}
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={shoot} className="w-full min-h-[60px] bg-accent text-ink font-bold rounded-2xl text-lg active:opacity-80">
+            <button type="button" onClick={shoot} className="w-full min-h-[60px] bg-accent text-on-accent font-bold rounded-2xl text-lg active:opacity-80">
               📷 {t('take_page')}
             </button>
-            <button type="button" onClick={gallery} className="w-full min-h-[52px] bg-surface text-white font-semibold rounded-2xl text-base active:opacity-80 border border-muted">
+            <button type="button" onClick={gallery} className="w-full min-h-[52px] bg-surface text-fg font-semibold rounded-2xl text-base active:opacity-80 border border-muted">
               🖼 {t('pick_gallery')}
             </button>
-            <button type="button" onClick={pdf} className="w-full min-h-[52px] bg-surface text-white font-semibold rounded-2xl text-base active:opacity-80 border border-muted">
+            <button type="button" onClick={pdf} className="w-full min-h-[52px] bg-surface text-fg font-semibold rounded-2xl text-base active:opacity-80 border border-muted">
               📎 {t('pick_pdf')}
             </button>
           </>

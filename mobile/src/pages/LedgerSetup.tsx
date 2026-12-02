@@ -60,12 +60,12 @@ export default function LedgerSetup() {
     <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader back={false} subtitle={t('ledger_title')} title={t('ledger_setup_title')} />
       <div className="flex-1 px-4 pt-4 pb-4 space-y-4">
-        <p className="text-gray-400 text-sm leading-relaxed">{t('ledger_setup_desc')}</p>
-        {error && <p className="text-red-400 text-sm bg-red-950/40 rounded-xl px-3 py-2 break-words">{error}</p>}
+        <p className="text-dim text-sm leading-relaxed">{t('ledger_setup_desc')}</p>
+        {error && <p className="text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
 
         {status === 'offline' && <p className="text-amber-300 text-sm bg-amber-950/40 rounded-xl px-3 py-3">{t('ledger_need_online')}</p>}
         {status === 'checking' && (
-          <div className="flex items-center gap-3 text-gray-400 text-sm py-6">
+          <div className="flex items-center gap-3 text-dim text-sm py-6">
             <div className="w-6 h-6 border-[3px] border-accent border-t-transparent rounded-full animate-spin" />
             {t('ledger_checking')}
           </div>
@@ -82,19 +82,19 @@ export default function LedgerSetup() {
                     aria-checked={selected === i}
                     onClick={() => setSelected(i)}
                     className={`w-full min-h-[60px] text-left rounded-2xl px-4 py-3 flex items-center gap-3 border ${
-                      selected === i ? 'bg-accent/10 border-accent' : 'bg-surface border-white/5'
+                      selected === i ? 'bg-accent/10 border-accent' : 'bg-surface border-fg/5'
                     }`}
                   >
-                    <span className={`w-5 h-5 rounded-full border-2 shrink-0 ${selected === i ? 'border-accent bg-accent' : 'border-gray-500'}`} />
+                    <span className={`w-5 h-5 rounded-full border-2 shrink-0 ${selected === i ? 'border-accent bg-accent' : 'border-dim'}`} />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-white font-semibold truncate">📁 {c.path}</span>
+                      <span className="block text-fg font-semibold truncate">📁 {c.path}</span>
                       {i === 0 && <span className="block text-xs text-accent">{t('ledger_default_folder')}</span>}
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-gray-500 leading-relaxed">{t('ledger_folder_hint')}</p>
+            <p className="text-xs text-dim leading-relaxed">{t('ledger_folder_hint')}</p>
           </>
         )}
       </div>
@@ -105,7 +105,7 @@ export default function LedgerSetup() {
             type="button"
             onClick={create}
             disabled={status === 'saving'}
-            className="w-full min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-base active:opacity-80 disabled:opacity-50"
+            className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80 disabled:opacity-50"
           >
             {status === 'saving' ? t('processing') : t('ledger_create')}
           </button>

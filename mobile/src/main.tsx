@@ -5,6 +5,10 @@ import App from './App';
 import './index.css';
 import './lib/i18n';
 import { Capacitor } from '@capacitor/core';
+import { applyTheme } from './lib/theme';
+
+// Giao diện Sáng (mặc định) / Tối: áp dụng trước khi vẽ để không nhấp nháy.
+applyTheme();
 
 // Service workers cause stale-cache issues in Capacitor's WebView — unregister them
 if (Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {

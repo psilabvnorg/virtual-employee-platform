@@ -7,6 +7,36 @@
  * Android (targetSdk 36, luôn edge-to-edge): Capacitor 8 SystemBars tiêm biến --safe-area-inset-*
  * (xem capacitor.config.ts), vì WebView cũ báo env() = 0. Ưu tiên biến của Capacitor, sau đó env().
  */
+/* Theme Sáng (mặc định): nền trắng hồng, màu nhấn hồng. */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --c-bg: 255 245 248;      /* #fff5f8 */
+  --c-card: 255 255 255;
+  --c-muted: 244 208 222;   /* viền / nút phụ hồng nhạt */
+  --c-line: 247 220 230;
+  --c-accent: 226 69 123;   /* #e2457b */
+  --c-on-accent: 255 255 255;
+  --c-fg: 43 22 33;
+  --c-fg2: 82 58 70;
+  --c-dim: 128 104 115;
+  --c-faint: 182 158 168;
+}
+/* Theme Tối: bảng màu cũ của app. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --c-bg: 10 10 10;
+  --c-card: 26 26 26;
+  --c-muted: 58 58 58;
+  --c-line: 38 38 38;
+  --c-accent: 0 217 126;    /* #00d97e */
+  --c-on-accent: 10 10 10;
+  --c-fg: 255 255 255;
+  --c-fg2: 209 213 219;
+  --c-dim: 156 163 175;
+  --c-faint: 75 85 99;
+}
+
 :root {
   --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));

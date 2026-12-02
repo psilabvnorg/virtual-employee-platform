@@ -13,6 +13,7 @@ const ROUTES = [
   [/^\/assistant$/, viewAssistant, 'assistant'],
   [/^\/assistant\/(\d+)$/, viewAssistant, 'assistant'],
   [/^\/upload$/, viewUpload, 'upload'],
+  [/^\/bulk$/, viewBulk, 'bulk'],
   [/^\/scan$/, viewUpload, 'upload'], // trang "Ảnh → PDF" cũ đã gộp vào "Tải tài liệu"
   [/^\/inbox$/, viewInbox, 'inbox'],
   [/^\/invoices$/, viewInvoices, 'invoices'],
@@ -32,6 +33,7 @@ const NAV = [
   ['templates', '#/templates', 'Mẫu hợp đồng', 'file'],
   ['contracts', '#/contracts', 'Kho hợp đồng', 'folder'],
   ['upload', '#/upload', 'Tải tài liệu', 'image'],
+  ['bulk', '#/bulk', 'Tải hàng loạt', 'archive'],
   ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
   ['inbox', '#/inbox', 'Hợp đồng đến', 'inbox'],
@@ -46,6 +48,7 @@ const LITE_ROUTES = [
   [/^\/templates$/, viewTemplates, 'templates'],
   [/^\/contracts\/new$/, viewEditor, 'templates'],
   [/^\/upload$/, viewUpload, 'upload'],
+  [/^\/bulk$/, viewBulk, 'bulk'],
   [/^\/scan$/, viewUpload, 'upload'],
   [/^\/settings$/, viewLiteSettings, 'settings'],
   [/^\/admin$/, viewLiteAdmin, 'admin'],
@@ -61,6 +64,7 @@ const LITE_ROUTES = [
 const LITE_NAV = [
   ['templates', '#/templates', 'Soạn hợp đồng', 'file'],
   ['upload', '#/upload', 'Tải tài liệu', 'image'],
+  ['bulk', '#/bulk', 'Tải hàng loạt', 'archive'],
   ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
   ['settings', '#/settings', 'Thiết lập', 'settings'],

@@ -24,9 +24,9 @@ import {
 import { SheetButton } from './AccountList';
 
 function Amount({ value, kind, className = '' }: { value: number | null; kind: 'thu' | 'chi' | null; className?: string }) {
-  if (value === null) return <span className={`text-gray-500 ${className}`}>—</span>;
+  if (value === null) return <span className={`text-dim ${className}`}>—</span>;
   const sign = kind === 'thu' ? '+' : kind === 'chi' ? '−' : '';
-  const color = kind === 'thu' ? 'text-accent' : kind === 'chi' ? 'text-red-400' : 'text-white';
+  const color = kind === 'thu' ? 'text-accent' : kind === 'chi' ? 'text-red-400' : 'text-fg';
   return <span className={`tabular-nums font-semibold ${color} ${className}`}>{sign}{formatVnd(value)}</span>;
 }
 
@@ -34,17 +34,17 @@ function TxRow({ tx }: { tx: Transaction }) {
   const { t } = useTranslation();
   const lang = useLang();
   return (
-    <li className="flex items-center gap-3 py-3 border-b border-white/5 last:border-0">
+    <li className="flex items-center gap-3 py-3 border-b border-fg/5 last:border-0">
       <div className="min-w-0 flex-1">
-        <p className="text-white text-sm font-medium break-words">{tx.reason || <span className="text-gray-500">—</span>}</p>
-        <p className="text-xs text-gray-500 mt-0.5">
+        <p className="text-fg text-sm font-medium break-words">{tx.reason || <span className="text-dim">—</span>}</p>
+        <p className="text-xs text-dim mt-0.5">
           {fmtYmd(tx.date)}
           {tx.category && ` · ${tagLabel(tx.category, tagsFor('hop_dong_va_hoa_don', cachedConfig()), lang)}`}
           {!tx.id && ` · ${t('manual_row')}`}
         </p>
       </div>
       {tx.receiptUrl && (
-        <button type="button" onClick={() => openExternal(tx.receiptUrl!)} aria-label={t('view_receipt')} className="tap rounded-xl flex items-center justify-center text-lg active:bg-white/10">
+        <button type="button" onClick={() => openExternal(tx.receiptUrl!)} aria-label={t('view_receipt')} className="tap rounded-xl flex items-center justify-center text-lg active:bg-fg/10">
           🧾
         </button>
       )}
@@ -59,8 +59,8 @@ function PendingRow({ p, onRemove }: { p: PendingTx; onRemove: () => void }) {
     <li className="py-3 border-b border-amber-900/40 last:border-0">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-white text-sm font-medium break-words">{p.tx.reason}</p>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-fg text-sm font-medium break-words">{p.tx.reason}</p>
+          <p className="text-xs text-dim mt-0.5">
             {fmtYmd(p.tx.date)}
             {(p.pdf || p.receipt) && ' · 🧾'}
           </p>
@@ -70,7 +70,7 @@ function PendingRow({ p, onRemove }: { p: PendingTx; onRemove: () => void }) {
       {p.lastError && (
         <div className="mt-2 flex items-start gap-2">
           <p className="flex-1 text-xs text-red-400 break-words">{t('pending_error', { msg: p.lastError })}</p>
-          <button type="button" onClick={onRemove} className="shrink-0 min-h-[36px] px-3 rounded-xl bg-muted text-gray-200 text-xs font-semibold">
+          <button type="button" onClick={onRemove} className="shrink-0 min-h-[36px] px-3 rounded-xl bg-muted text-fg2 text-xs font-semibold">
             {t('pending_remove')}
           </button>
         </div>
@@ -151,38 +151,38 @@ export default function AccountDetail() {
 
       <div className="flex-1 px-4 pt-3 pb-36 space-y-4">
         {flash && <p className="text-accent text-sm bg-accent/10 rounded-xl px-3 py-2">{flash}</p>}
-        {error && <p className="text-red-400 text-sm bg-red-950/40 rounded-xl px-3 py-2 break-words">{error}</p>}
+        {error && <p className="text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
         {!online() && <p className="text-amber-300 text-xs">{t('updated_offline')}</p>}
 
         {account && (
-          <section className="bg-surface rounded-3xl p-5 border border-white/5">
+          <section className="bg-surface rounded-3xl p-5 border border-fg/5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-gray-400 uppercase tracking-wider">{t('closing_balance')}</p>
+              <p className="text-xs text-dim uppercase tracking-wider">{t('closing_balance')}</p>
               {unsynced && <span className="text-[11px] text-amber-300 bg-amber-950/50 rounded-full px-2 py-0.5">{t('not_synced')}</span>}
               {loading && !unsynced && <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin" />}
             </div>
             {balance === null ? (
               <p className="text-red-400 text-sm mt-1">{t(account.error === 'missing_tab' ? 'account_error_missing_tab' : 'account_error_formula')}</p>
             ) : (
-              <p className={`text-3xl font-bold tabular-nums mt-1 ${balance < 0 ? 'text-red-400' : 'text-white'}`}>
-                {formatVnd(balance)} <span className="text-base font-medium text-gray-400">đ</span>
+              <p className={`text-3xl font-bold tabular-nums mt-1 ${balance < 0 ? 'text-red-400' : 'text-fg'}`}>
+                {formatVnd(balance)} <span className="text-base font-medium text-dim">đ</span>
               </p>
             )}
-            <dl className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-white/5 text-xs">
+            <dl className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-fg/5 text-xs">
               <div>
-                <dt className="text-gray-500">{t('opening_balance')}</dt>
-                <dd className="text-white font-semibold tabular-nums mt-0.5">{formatVnd(account.opening)}</dd>
+                <dt className="text-dim">{t('opening_balance')}</dt>
+                <dd className="text-fg font-semibold tabular-nums mt-0.5">{formatVnd(account.opening)}</dd>
               </div>
               <div>
-                <dt className="text-gray-500">{t('total_in')}</dt>
+                <dt className="text-dim">{t('total_in')}</dt>
                 <dd className="text-accent font-semibold tabular-nums mt-0.5">{account.totalIn === null ? '—' : formatVnd(account.totalIn)}</dd>
               </div>
               <div>
-                <dt className="text-gray-500">{t('total_out')}</dt>
+                <dt className="text-dim">{t('total_out')}</dt>
                 <dd className="text-red-400 font-semibold tabular-nums mt-0.5">{account.totalOut === null ? '—' : formatVnd(account.totalOut)}</dd>
               </div>
             </dl>
-            {account.startDate && <p className="text-[11px] text-gray-500 mt-3">{t('since_date', { date: fmtYmd(account.startDate) })}</p>}
+            {account.startDate && <p className="text-[11px] text-dim mt-3">{t('since_date', { date: fmtYmd(account.startDate) })}</p>}
           </section>
         )}
 
@@ -191,7 +191,7 @@ export default function AccountDetail() {
             <div className="flex items-center justify-between pt-2">
               <h2 className="text-amber-300 text-xs font-semibold uppercase tracking-wider">{t('pending_label')}</h2>
               {online() && (
-                <button type="button" onClick={() => drainLedger()} className="min-h-[36px] px-3 rounded-xl text-accent text-xs font-semibold active:bg-white/5">
+                <button type="button" onClick={() => drainLedger()} className="min-h-[36px] px-3 rounded-xl text-accent text-xs font-semibold active:bg-fg/5">
                   {t('retry_send')}
                 </button>
               )}
@@ -206,17 +206,17 @@ export default function AccountDetail() {
 
         <section>
           <div className="flex items-center justify-between mb-1">
-            <h2 className="text-gray-400 text-xs font-semibold uppercase tracking-wider">{t('recent_tx')}</h2>
+            <h2 className="text-dim text-xs font-semibold uppercase tracking-wider">{t('recent_tx')}</h2>
             {online() && (
-              <button type="button" onClick={load} disabled={loading} className="min-h-[36px] px-3 rounded-xl text-accent text-xs font-semibold active:bg-white/5 disabled:opacity-40">
+              <button type="button" onClick={load} disabled={loading} className="min-h-[36px] px-3 rounded-xl text-accent text-xs font-semibold active:bg-fg/5 disabled:opacity-40">
                 {t('refresh')}
               </button>
             )}
           </div>
           {txs.length === 0 ? (
-            <p className="text-gray-500 text-sm py-4">{loading && !fresh ? t('processing') : t('tx_empty')}</p>
+            <p className="text-dim text-sm py-4">{loading && !fresh ? t('processing') : t('tx_empty')}</p>
           ) : (
-            <ul className="bg-surface rounded-3xl px-4 border border-white/5">
+            <ul className="bg-surface rounded-3xl px-4 border border-fg/5">
               {txs.map((tx) => (
                 <TxRow key={`${tx.id ?? 'r'}-${tx.row}`} tx={tx} />
               ))}
@@ -232,7 +232,7 @@ export default function AccountDetail() {
             type="button"
             disabled={!canAdd}
             onClick={() => navigate(`/ledger/a/${id}/new/thu`)}
-            className="flex-1 min-h-[56px] rounded-2xl bg-accent text-ink font-bold text-base active:opacity-80 disabled:opacity-40"
+            className="flex-1 min-h-[56px] rounded-2xl bg-accent text-on-accent font-bold text-base active:opacity-80 disabled:opacity-40"
           >
             ＋ {t('income')}
           </button>

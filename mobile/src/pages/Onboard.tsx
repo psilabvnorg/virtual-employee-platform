@@ -52,7 +52,7 @@ function RootStep({ user }: { user: GoogleUser }) {
     return (
       <div className="bg-surface rounded-2xl p-4 flex items-center gap-3">
         <span className="text-3xl">📁</span>
-        <p className="text-white text-sm flex-1">{t('root_ready', { name: root.name })}</p>
+        <p className="text-fg text-sm flex-1">{t('root_ready', { name: root.name })}</p>
         <span className="text-accent text-xl">✓</span>
       </div>
     );
@@ -62,14 +62,14 @@ function RootStep({ user }: { user: GoogleUser }) {
       {busy && <div className="w-8 h-8 mx-auto border-4 border-accent border-t-transparent rounded-full animate-spin" />}
       {found && !busy && (
         <div className="bg-surface rounded-2xl p-4 space-y-3">
-          <p className="text-gray-300 text-sm">{t('root_found', { name: found.name })}</p>
+          <p className="text-fg2 text-sm">{t('root_found', { name: found.name })}</p>
           <button
             type="button"
             onClick={() => {
               storeRoot(found);
               setRoot(found);
             }}
-            className="w-full min-h-[48px] bg-accent text-ink font-bold rounded-xl"
+            className="w-full min-h-[48px] bg-accent text-on-accent font-bold rounded-xl"
           >
             {t('use_this_folder')}
           </button>
@@ -77,15 +77,15 @@ function RootStep({ user }: { user: GoogleUser }) {
       )}
       {!busy && (
         <div className="bg-surface rounded-2xl p-4 space-y-2">
-          <label className="block text-xs text-gray-500 uppercase tracking-widest font-mono">{t('root_name_label')}</label>
+          <label className="block text-xs text-dim uppercase tracking-widest font-mono">{t('root_name_label')}</label>
           <div className="flex gap-2">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
-              className="flex-1 min-h-[48px] bg-ink border border-muted focus:border-accent rounded-xl px-3 text-base text-white outline-none"
+              className="flex-1 min-h-[48px] bg-ink border border-muted focus:border-accent rounded-xl px-3 text-base text-fg outline-none"
             />
-            <button type="button" onClick={create} disabled={!name.trim()} className={`min-h-[48px] px-4 rounded-xl text-sm font-bold disabled:opacity-40 ${found ? 'bg-muted text-white' : 'bg-accent text-ink'}`}>
+            <button type="button" onClick={create} disabled={!name.trim()} className={`min-h-[48px] px-4 rounded-xl text-sm font-bold disabled:opacity-40 ${found ? 'bg-muted text-fg' : 'bg-accent text-on-accent'}`}>
               {t('create_folder')}
             </button>
           </div>
@@ -134,7 +134,7 @@ export default function Onboard({ onComplete }: OnboardProps) {
     <button
       type="button"
       onClick={() => switchLanguage(lang)}
-      className={`flex-1 min-h-[60px] rounded-xl text-sm font-semibold transition-colors ${i18n.language === lang ? 'bg-accent text-ink' : 'text-gray-400'}`}
+      className={`flex-1 min-h-[60px] rounded-xl text-sm font-semibold transition-colors ${i18n.language === lang ? 'bg-accent text-on-accent' : 'text-dim'}`}
     >
       {label}
     </button>
@@ -157,8 +157,8 @@ export default function Onboard({ onComplete }: OnboardProps) {
         {step === 0 && (
           <>
             <div className="text-center space-y-2">
-              <h1 className="text-2xl font-bold text-white">{t('onboard_step1_title')}</h1>
-              <p className="text-gray-400 text-sm">{t('onboard_step1_desc')}</p>
+              <h1 className="text-2xl font-bold text-fg">{t('onboard_step1_title')}</h1>
+              <p className="text-dim text-sm">{t('onboard_step1_desc')}</p>
             </div>
             <div className="bg-surface rounded-2xl p-1 flex gap-1">
               {langBtn('en', '🇬🇧 English')}
@@ -170,21 +170,21 @@ export default function Onboard({ onComplete }: OnboardProps) {
         {step === 1 && (
           <>
             <div className="text-center space-y-2">
-              <h1 className="text-2xl font-bold text-white">{t('onboard_step2_title')}</h1>
-              <p className="text-gray-400 text-sm">{t('onboard_step2_desc')}</p>
+              <h1 className="text-2xl font-bold text-fg">{t('onboard_step2_title')}</h1>
+              <p className="text-dim text-sm">{t('onboard_step2_desc')}</p>
             </div>
             {user ? (
               <div className="bg-surface rounded-2xl p-4 flex items-center gap-3">
                 <img src={user.picture} alt={user.name} className="w-12 h-12 rounded-full border-2 border-accent shrink-0" referrerPolicy="no-referrer" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-white font-semibold truncate">{user.name}</p>
-                  <p className="text-gray-400 text-sm truncate">{user.email}</p>
+                  <p className="text-fg font-semibold truncate">{user.name}</p>
+                  <p className="text-dim text-sm truncate">{user.email}</p>
                 </div>
                 <span className="text-accent text-xl shrink-0">✓</span>
               </div>
             ) : (
               <div className="space-y-3">
-                <button type="button" onClick={() => login()} className="w-full min-h-[52px] bg-white text-ink font-semibold rounded-2xl text-sm flex items-center justify-center gap-3 active:opacity-80">
+                <button type="button" onClick={() => login()} className="w-full min-h-[52px] bg-white text-gray-900 border border-black/10 font-semibold rounded-2xl text-sm flex items-center justify-center gap-3 active:opacity-80">
                   <GoogleIcon />
                   {t('sign_in_google')}
                 </button>
@@ -197,14 +197,14 @@ export default function Onboard({ onComplete }: OnboardProps) {
         {step === 2 && (
           <>
             <div className="text-center space-y-2">
-              <h1 className="text-2xl font-bold text-white">{t('onboard_step3_title')}</h1>
-              <p className="text-gray-400 text-sm">{t('onboard_step3_desc')}</p>
+              <h1 className="text-2xl font-bold text-fg">{t('onboard_step3_title')}</h1>
+              <p className="text-dim text-sm">{t('onboard_step3_desc')}</p>
             </div>
             {user ? (
               <RootStep user={user} />
             ) : (
               <div className="bg-surface rounded-2xl p-4 text-center">
-                <p className="text-gray-400 text-sm">{t('onboard_step3_no_account')}</p>
+                <p className="text-dim text-sm">{t('onboard_step3_no_account')}</p>
               </div>
             )}
           </>
@@ -215,12 +215,12 @@ export default function Onboard({ onComplete }: OnboardProps) {
         <button
           type="button"
           onClick={isLastStep ? finish : () => setStep((s) => s + 1)}
-          className="w-full min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-base active:opacity-80"
+          className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80"
         >
           {isLastStep ? t('onboard_done') : t('onboard_next')}
         </button>
         {step === 1 && (
-          <button type="button" onClick={finish} className="w-full min-h-[48px] text-gray-500 text-sm active:text-gray-300">
+          <button type="button" onClick={finish} className="w-full min-h-[48px] text-dim text-sm active:text-fg2">
             {t('onboard_skip')}
           </button>
         )}

@@ -135,7 +135,7 @@ export default function TransactionNew() {
 
   if (busy) return <LoadingOverlay message={busy} />;
 
-  const field = 'w-full min-h-[52px] bg-surface border border-muted rounded-2xl px-4 text-white text-base focus:outline-none focus:border-accent';
+  const field = 'w-full min-h-[52px] bg-surface border border-muted rounded-2xl px-4 text-fg text-base focus:outline-none focus:border-accent';
   const reasons = recentReasons();
   const isIncome = kind === 'thu';
 
@@ -145,7 +145,7 @@ export default function TransactionNew() {
 
       <div className="flex-1 overflow-y-auto px-4 pt-4 pb-4 space-y-5">
         <label className="block">
-          <span className="block text-sm text-gray-400 mb-1.5">{t('amount')}</span>
+          <span className="block text-sm text-dim mb-1.5">{t('amount')}</span>
           <div className="relative">
             <span className={`absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold ${isIncome ? 'text-accent' : 'text-red-400'}`}>{isIncome ? '+' : '−'}</span>
             <input
@@ -156,12 +156,12 @@ export default function TransactionNew() {
               placeholder="0"
               autoFocus
             />
-            <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400">đ</span>
+            <span className="absolute right-4 top-1/2 -translate-y-1/2 text-dim">đ</span>
           </div>
         </label>
 
         <label className="block">
-          <span className="block text-sm text-gray-400 mb-1.5">{t('reason')}</span>
+          <span className="block text-sm text-dim mb-1.5">{t('reason')}</span>
           <input className={field} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('reason_ph')} list="ledger-reasons" maxLength={200} enterKeyHint="done" />
           <datalist id="ledger-reasons">
             {reasons.map((r) => (
@@ -171,12 +171,12 @@ export default function TransactionNew() {
         </label>
 
         <label className="block">
-          <span className="block text-sm text-gray-400 mb-1.5">{t('tx_date')}</span>
+          <span className="block text-sm text-dim mb-1.5">{t('tx_date')}</span>
           <input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
 
         <div>
-          <span className="block text-sm text-gray-400 mb-1.5">{t('tx_category')}</span>
+          <span className="block text-sm text-dim mb-1.5">{t('tx_category')}</span>
           <div className="flex flex-wrap gap-2">
             {tags.map((tag) => {
               const on = category === tag.id;
@@ -186,7 +186,7 @@ export default function TransactionNew() {
                   type="button"
                   aria-pressed={on}
                   onClick={() => setCategory(on ? '' : tag.id)}
-                  className={`min-h-[40px] px-3.5 rounded-full text-sm border ${on ? 'bg-accent text-ink border-accent font-semibold' : 'bg-surface text-gray-200 border-muted'}`}
+                  className={`min-h-[40px] px-3.5 rounded-full text-sm border ${on ? 'bg-accent text-on-accent border-accent font-semibold' : 'bg-surface text-fg2 border-muted'}`}
                 >
                   {labelOf(tag.label, lang)}
                 </button>
@@ -196,15 +196,15 @@ export default function TransactionNew() {
         </div>
 
         <div>
-          <span className="block text-sm text-gray-400 mb-1.5">
+          <span className="block text-sm text-dim mb-1.5">
             {t('receipt')}
             {!isIncome && <span className="text-amber-300"> *</span>}
           </span>
           {picked ? (
-            <div className="bg-surface rounded-2xl p-3 flex items-center gap-3 border border-white/5">
+            <div className="bg-surface rounded-2xl p-3 flex items-center gap-3 border border-fg/5">
               <div className="w-10 h-12 rounded-md bg-red-600 text-white font-black flex items-center justify-center text-xs shrink-0">PDF</div>
-              <p className="text-white text-sm truncate flex-1">{picked.name}</p>
-              <button type="button" onClick={() => setPicked(null)} className="tap rounded-xl text-red-400 active:bg-white/10" aria-label={t('receipt_clear')}>
+              <p className="text-fg text-sm truncate flex-1">{picked.name}</p>
+              <button type="button" onClick={() => setPicked(null)} className="tap rounded-xl text-red-400 active:bg-fg/10" aria-label={t('receipt_clear')}>
                 ✕
               </button>
             </div>
@@ -212,7 +212,7 @@ export default function TransactionNew() {
             pages.length > 0 && (
               <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
                 {pages.map((p, i) => (
-                  <div key={p.id} className="relative shrink-0 w-20 h-24 rounded-xl overflow-hidden bg-surface border border-white/10">
+                  <div key={p.id} className="relative shrink-0 w-20 h-24 rounded-xl overflow-hidden bg-surface border border-fg/10">
                     <img src={p.url} alt={t('page_n', { n: i + 1 })} className="w-full h-full object-cover" />
                     <button
                       type="button"
@@ -229,26 +229,26 @@ export default function TransactionNew() {
             )
           )}
           <div className="grid grid-cols-3 gap-2 mt-1">
-            <button type="button" onClick={shoot} className="min-h-[52px] bg-surface text-white text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
+            <button type="button" onClick={shoot} className="min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
               📷 {t('receipt_take')}
             </button>
-            <button type="button" onClick={gallery} className="min-h-[52px] bg-surface text-white text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
+            <button type="button" onClick={gallery} className="min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
               🖼 {t('receipt_gallery')}
             </button>
-            <button type="button" onClick={pdf} className="min-h-[52px] bg-surface text-white text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
+            <button type="button" onClick={pdf} className="min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
               📎 {t('receipt_pdf')}
             </button>
           </div>
-          {pages.length > 0 && <p className="text-xs text-gray-500 mt-2">{t('receipt_pages', { count: pages.length })}</p>}
+          {pages.length > 0 && <p className="text-xs text-dim mt-2">{t('receipt_pages', { count: pages.length })}</p>}
         </div>
 
-        {error && <p className="text-red-400 text-sm bg-red-950/40 rounded-xl px-3 py-2 break-words">{error}</p>}
+        {error && <p className="text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
       </div>
 
-      <div className="px-4 pt-3 pb-4 safe-bottom border-t border-white/5">
+      <div className="px-4 pt-3 pb-4 safe-bottom border-t border-fg/5">
         <button
           type="submit"
-          className={`w-full min-h-[56px] font-bold rounded-2xl text-base active:opacity-80 ${isIncome ? 'bg-accent text-ink' : 'bg-red-600 text-white'}`}
+          className={`w-full min-h-[56px] font-bold rounded-2xl text-base active:opacity-80 ${isIncome ? 'bg-accent text-on-accent' : 'bg-red-600 text-white'}`}
         >
           {t('save')}
         </button>

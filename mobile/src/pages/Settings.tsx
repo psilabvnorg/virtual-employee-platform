@@ -12,9 +12,10 @@ import { APP_VERSION } from '../lib/branding';
 import { type RootFolder, createRoot, ensureRoot, getStoredRoot, storeRoot } from '../lib/drive';
 import { openExternal } from '../lib/labels';
 import { clearFolderCache } from '../lib/upload';
+import { type Theme, getTheme, setTheme } from '../lib/theme';
 
 const SHEETS_KEY = 'doc-vault-sheets-enabled';
-const sectionLabel = 'text-xs text-gray-500 uppercase tracking-widest font-mono mb-2';
+const sectionLabel = 'text-xs text-dim uppercase tracking-widest font-mono mb-2';
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -27,6 +28,7 @@ export default function Settings() {
   const [error, setError] = useState('');
   const [sheetsEnabled, setSheetsEnabled] = useState(() => localStorage.getItem(SHEETS_KEY) === 'true');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [theme, setThemeState] = useState<Theme>(getTheme);
   const { queueCount, drainQueue, draining } = useOfflineQueue();
 
   const { login, logout } = useGoogleAuth(
@@ -94,7 +96,7 @@ export default function Settings() {
     <button
       type="button"
       onClick={() => switchLanguage(lang)}
-      className={`flex-1 min-h-[48px] rounded-xl text-sm font-semibold transition-colors ${i18n.language === lang ? 'bg-accent text-ink' : 'text-gray-400'}`}
+      className={`flex-1 min-h-[48px] rounded-xl text-sm font-semibold transition-colors ${i18n.language === lang ? 'bg-accent text-on-accent' : 'text-dim'}`}
     >
       {label}
     </button>
@@ -105,7 +107,7 @@ export default function Settings() {
       <AppHeader subtitle={t('app_name')} title={t('settings_title')} onBack={() => navigate('/', { replace: true })} />
 
       <div className="flex-1 px-4 pt-3 space-y-5">
-        {error && <p className="text-red-400 text-xs break-all bg-red-950/40 rounded-xl px-3 py-2">{error}</p>}
+        {error && <p className="text-red-400 text-xs break-all bg-red-500/10 rounded-xl px-3 py-2">{error}</p>}
 
         <section>
           <p className={sectionLabel}>{t('language')}</p>
@@ -116,22 +118,41 @@ export default function Settings() {
         </section>
 
         <section>
+          <p className={sectionLabel}>{t('appearance')}</p>
+          <div className="bg-surface rounded-2xl p-1 flex gap-1">
+            {(['light', 'dark'] as Theme[]).map((th) => (
+              <button
+                key={th}
+                type="button"
+                onClick={() => {
+                  setTheme(th);
+                  setThemeState(th);
+                }}
+                className={`flex-1 min-h-[48px] rounded-xl text-sm font-semibold transition-colors ${theme === th ? 'bg-accent text-on-accent' : 'text-dim'}`}
+              >
+                {th === 'light' ? `☀️ ${t('theme_light')}` : `🌙 ${t('theme_dark')}`}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section>
           <p className={sectionLabel}>{t('google_account')}</p>
           {user ? (
             <div className="bg-surface rounded-2xl p-4">
               <div className="flex items-center gap-3 mb-4">
                 <img src={user.picture} alt={user.name} className="w-12 h-12 rounded-full border-2 border-accent" referrerPolicy="no-referrer" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-white font-semibold truncate">{user.name}</p>
-                  <p className="text-gray-400 text-sm truncate">{user.email}</p>
+                  <p className="text-fg font-semibold truncate">{user.name}</p>
+                  <p className="text-dim text-sm truncate">{user.email}</p>
                 </div>
               </div>
-              <button type="button" onClick={handleLogout} className="w-full min-h-[48px] bg-muted text-gray-300 rounded-xl text-sm font-medium active:opacity-70">
+              <button type="button" onClick={handleLogout} className="w-full min-h-[48px] bg-muted text-fg2 rounded-xl text-sm font-medium active:opacity-70">
                 {t('sign_out')}
               </button>
             </div>
           ) : (
-            <button type="button" onClick={() => login()} className="w-full min-h-[52px] bg-white text-ink font-semibold rounded-2xl text-sm flex items-center justify-center gap-3 active:opacity-80">
+            <button type="button" onClick={() => login()} className="w-full min-h-[52px] bg-white text-gray-900 border border-black/10 font-semibold rounded-2xl text-sm flex items-center justify-center gap-3 active:opacity-80">
               <GoogleIcon />
               {t('sign_in_google')}
             </button>
@@ -145,32 +166,32 @@ export default function Settings() {
               <div className="flex items-center gap-3">
                 <span className="text-2xl">📁</span>
                 <div className="flex-1 min-w-0">
-                  <p className="text-white font-semibold truncate">{rootBusy ? '…' : root?.name ?? t('no_root')}</p>
-                  <p className="text-gray-500 text-xs font-mono truncate">My Drive / {root?.name ?? DEFAULT_ROOT_NAME}</p>
+                  <p className="text-fg font-semibold truncate">{rootBusy ? '…' : root?.name ?? t('no_root')}</p>
+                  <p className="text-dim text-xs font-mono truncate">My Drive / {root?.name ?? DEFAULT_ROOT_NAME}</p>
                 </div>
                 {root?.url && (
-                  <button type="button" onClick={() => openExternal(root.url!)} className="min-h-[44px] px-3 text-accent text-sm font-semibold rounded-xl active:bg-white/5">
+                  <button type="button" onClick={() => openExternal(root.url!)} className="min-h-[44px] px-3 text-accent text-sm font-semibold rounded-xl active:bg-fg/5">
                     {t('open_folder')} ↗
                   </button>
                 )}
               </div>
-              <p className="text-gray-500 text-xs leading-relaxed">{t('folder_hint')}</p>
+              <p className="text-dim text-xs leading-relaxed">{t('folder_hint')}</p>
               {newRootOpen ? (
                 <div className="space-y-2 pt-1">
-                  <label className="block text-xs text-gray-500">{t('root_name_label')}</label>
+                  <label className="block text-xs text-dim">{t('root_name_label')}</label>
                   <div className="flex gap-2">
                     <input
                       value={newRootName}
                       onChange={(e) => setNewRootName(e.target.value)}
                       maxLength={100}
-                      className="flex-1 min-h-[48px] bg-ink border border-accent rounded-xl px-3 text-base text-white outline-none"
+                      className="flex-1 min-h-[48px] bg-ink border border-accent rounded-xl px-3 text-base text-fg outline-none"
                     />
-                    <button type="button" onClick={handleCreateRoot} disabled={rootBusy || !newRootName.trim()} className="min-h-[48px] px-4 bg-accent text-ink rounded-xl text-sm font-bold disabled:opacity-40">
+                    <button type="button" onClick={handleCreateRoot} disabled={rootBusy || !newRootName.trim()} className="min-h-[48px] px-4 bg-accent text-on-accent rounded-xl text-sm font-bold disabled:opacity-40">
                       {t('create')}
                     </button>
                   </div>
-                  <p className="text-gray-500 text-xs">{t('new_root_desc')}</p>
-                  <button type="button" onClick={() => setNewRootOpen(false)} className="w-full min-h-[44px] text-gray-500 text-sm">
+                  <p className="text-dim text-xs">{t('new_root_desc')}</p>
+                  <button type="button" onClick={() => setNewRootOpen(false)} className="w-full min-h-[44px] text-dim text-sm">
                     {t('cancel')}
                   </button>
                 </div>
@@ -187,11 +208,11 @@ export default function Settings() {
           <p className={sectionLabel}>{t('offline_queue')}</p>
           <div className="bg-surface rounded-2xl p-4 flex items-center justify-between gap-3">
             <div>
-              <p className="text-white text-sm font-medium">{t('pending', { count: queueCount })}</p>
-              <p className="text-gray-500 text-xs mt-0.5">{t('saved_offline')}</p>
+              <p className="text-fg text-sm font-medium">{t('pending', { count: queueCount })}</p>
+              <p className="text-dim text-xs mt-0.5">{t('saved_offline')}</p>
             </div>
             {queueCount > 0 && (
-              <button type="button" onClick={() => drainQueue()} disabled={draining} className="min-h-[44px] bg-accent text-ink text-xs font-bold px-4 rounded-xl disabled:opacity-50">
+              <button type="button" onClick={() => drainQueue()} disabled={draining} className="min-h-[44px] bg-accent text-on-accent text-xs font-bold px-4 rounded-xl disabled:opacity-50">
                 {draining ? t('uploading_btn') : t('upload_now_short')}
               </button>
             )}
@@ -202,8 +223,8 @@ export default function Settings() {
           <p className={sectionLabel}>{t('server_features')}</p>
           <div className="bg-surface rounded-2xl p-4 flex items-center justify-between gap-4">
             <div className="flex-1 min-w-0">
-              <p className="text-white text-sm font-medium">{t('sheets_db')}</p>
-              <p className="text-gray-500 text-xs mt-0.5 leading-snug">{sheetsEnabled ? t('sheets_db_hint_on') : t('sheets_db_hint_off')}</p>
+              <p className="text-fg text-sm font-medium">{t('sheets_db')}</p>
+              <p className="text-dim text-xs mt-0.5 leading-snug">{sheetsEnabled ? t('sheets_db_hint_on') : t('sheets_db_hint_off')}</p>
             </div>
             <button
               type="button"
@@ -216,7 +237,7 @@ export default function Settings() {
               }}
               className="tap flex items-center justify-center shrink-0"
             >
-              <span className={`relative h-7 w-12 rounded-full p-0.5 transition-colors ${sheetsEnabled ? 'bg-accent' : 'bg-gray-700'}`}>
+              <span className={`relative h-7 w-12 rounded-full p-0.5 transition-colors ${sheetsEnabled ? 'bg-accent' : 'bg-line'}`}>
                 <span className={`block h-6 w-6 rounded-full bg-white shadow transition-transform ${sheetsEnabled ? 'translate-x-5' : ''}`} />
               </span>
             </button>
@@ -226,7 +247,7 @@ export default function Settings() {
         {user && (
           <section>
             <p className={sectionLabel}>{t('delete_account')}</p>
-            <button type="button" onClick={() => setShowDeleteConfirm(true)} className="w-full min-h-[48px] bg-surface text-red-400 rounded-2xl text-sm font-medium active:opacity-70 border border-red-900">
+            <button type="button" onClick={() => setShowDeleteConfirm(true)} className="w-full min-h-[48px] bg-surface text-red-400 rounded-2xl text-sm font-medium active:opacity-70 border border-red-500/40">
               {t('delete_account_btn')}
             </button>
           </section>
@@ -236,8 +257,8 @@ export default function Settings() {
           <p className={sectionLabel}>{t('about')}</p>
           <div className="bg-surface rounded-2xl p-4 divide-y divide-muted">
             <div className="flex justify-between items-center pb-2">
-              <span className="text-gray-500 text-sm">{t('version')}</span>
-              <span className="text-gray-300 text-xs font-mono">{APP_VERSION}</span>
+              <span className="text-dim text-sm">{t('version')}</span>
+              <span className="text-fg2 text-xs font-mono">{APP_VERSION}</span>
             </div>
             <button type="button" onClick={() => openExternal('https://psilabvnorg.github.io/virtual-employee-platform/privacy-policy.html')} className="block w-full text-left pt-2 min-h-[44px] text-accent text-sm underline-offset-2 underline">
               {t('privacy_policy')}

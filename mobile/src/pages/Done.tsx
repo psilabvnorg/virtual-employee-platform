@@ -43,8 +43,8 @@ export default function Done() {
     <div className="min-h-dvh bg-ink flex flex-col safe-top">
       <div className="flex-1 flex flex-col items-center justify-center px-6 gap-4 text-center">
         <span className="text-6xl">{queued ? '📦' : '✅'}</span>
-        <h1 className="text-2xl font-bold text-white">{queued ? t('queued_title') : t('uploaded')}</h1>
-        <p className="text-sm text-gray-400">{queued ? t('queued_desc') : t('uploaded_desc')}</p>
+        <h1 className="text-2xl font-bold text-fg">{queued ? t('queued_title') : t('uploaded')}</h1>
+        <p className="text-sm text-dim">{queued ? t('queued_desc') : t('uploaded_desc')}</p>
         <p className="text-accent font-mono text-sm break-all bg-surface rounded-xl px-3 py-2">{state.fileName}</p>
         {state.link && (
           <button type="button" onClick={() => openExternal(state.link!)} className="min-h-[44px] px-4 text-accent underline underline-offset-2 text-sm">
@@ -55,19 +55,19 @@ export default function Done() {
 
       <div className="px-4 pb-4 pt-3 safe-bottom space-y-3">
         {contractSet && meta.docType !== 'hoa_don' && (
-          <button type="button" onClick={sameSetInvoice} className="w-full min-h-[56px] bg-accent text-ink font-bold rounded-2xl text-base active:opacity-80">
+          <button type="button" onClick={sameSetInvoice} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
             🧾 {t('continue_invoice')}
           </button>
         )}
         {contractSet && (
-          <button type="button" onClick={sameSetOther} className="w-full min-h-[52px] bg-surface text-white font-semibold rounded-2xl text-sm border border-muted active:opacity-80">
+          <button type="button" onClick={sameSetOther} className="w-full min-h-[52px] bg-surface text-fg font-semibold rounded-2xl text-sm border border-muted active:opacity-80">
             📎 {t('continue_other')}
           </button>
         )}
         <button
           type="button"
           onClick={newDoc}
-          className={`w-full min-h-[52px] font-semibold rounded-2xl text-sm active:opacity-80 ${contractSet ? 'bg-surface text-white border border-muted' : 'bg-accent text-ink font-bold'}`}
+          className={`w-full min-h-[52px] font-semibold rounded-2xl text-sm active:opacity-80 ${contractSet ? 'bg-surface text-fg border border-muted' : 'bg-accent text-on-accent font-bold'}`}
         >
           ＋ {t('new_document')}
         </button>

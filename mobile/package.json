@@ -16,6 +16,7 @@
     "@capacitor/core": "^8.3.4",
     "@capacitor/filesystem": "^8.1.2",
     "@capacitor/ios": "^8.4.0",
+    "@capacitor/share": "^8.0.3",
     "@react-oauth/google": "^0.12.1",
     "docvault-core": "*",
     "i18next": "^26.3.0",

@@ -23,7 +23,7 @@ export default function DocType() {
     <div className="min-h-dvh bg-ink flex flex-col">
       <AppHeader subtitle={categoryLabel(draft.category, lang)} title={t('doctype_title')} />
       <div className="px-4 pt-3 pb-8 safe-bottom space-y-3">
-        <p className="text-sm text-gray-500">{t('doctype_hint')}</p>
+        <p className="text-sm text-dim">{t('doctype_hint')}</p>
         {draft.carried && (
           <p className="text-sm text-accent bg-accent/10 rounded-2xl px-4 py-3">
             {t('same_set', { name: slugify(draft.name) || 'xxx', type: slugify(draft.type) || 'khac' })}
@@ -36,11 +36,11 @@ export default function DocType() {
               type="button"
               onClick={() => choose(d.id)}
               className={`min-h-[88px] rounded-2xl p-4 text-left flex flex-col gap-1 border active:scale-[0.97] transition-transform ${
-                draft.docType === d.id ? 'bg-accent/15 border-accent' : 'bg-surface border-white/5'
+                draft.docType === d.id ? 'bg-accent/15 border-accent' : 'bg-surface border-fg/5'
               }`}
             >
               <span className="text-2xl">{d.icon}</span>
-              <span className="text-white font-semibold">{labelOf(d.label, lang)}</span>
+              <span className="text-fg font-semibold">{labelOf(d.label, lang)}</span>
             </button>
           ))}
         </div>
