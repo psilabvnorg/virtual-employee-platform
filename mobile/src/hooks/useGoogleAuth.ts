@@ -15,9 +15,13 @@ export interface GoogleUser {
 const STORAGE_KEY = 'doc-vault-google-user';
 // OAuth client loại iOS trong Google Cloud project DÙNG CHUNG với web Hợp Đồng Online: với scope
 // drive.file, app chỉ thấy file do các client cùng project tạo, nên mobile và web phải chung project.
-// Đổi client thì phải sửa cả URL scheme trong ios/App/App/Info.plist và android/app/src/main/AndroidManifest.xml.
-const CLIENT_ID: string =
+// Mỗi nền tảng một client (project claw69): "Doc Vault iOS" (bundle com.psilab.docvault) và "Doc Vault Android".
+// Đổi client thì phải sửa URL scheme tương ứng trong ios/App/App/Info.plist hoặc android/app/src/main/AndroidManifest.xml.
+const IOS_CLIENT_ID: string =
+  import.meta.env.VITE_GOOGLE_IOS_CLIENT_ID || '6665982716-1t6a7l2sd4b4uec9o0bp9qsl8tsdp9b5.apps.googleusercontent.com';
+const ANDROID_CLIENT_ID: string =
   import.meta.env.VITE_GOOGLE_CLIENT_ID || '6665982716-qu3h9qa50liccdnkfl2ipgni9ds8spug.apps.googleusercontent.com';
+const CLIENT_ID: string = Capacitor.getPlatform() === 'ios' ? IOS_CLIENT_ID : ANDROID_CLIENT_ID;
 const REDIRECT_URI = `com.googleusercontent.apps.${CLIENT_ID.replace(/\.apps\.googleusercontent\.com$/, '')}:/oauth2redirect`;
 // drive.file (không phải drive): app chỉ tạo/đọc file của chính nó → không phải thẩm định CASA của Google.
 const SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';

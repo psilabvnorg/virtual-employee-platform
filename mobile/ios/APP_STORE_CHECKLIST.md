@@ -21,10 +21,12 @@
 
 ---
 
-## Version 1.1.0 (build 2) — cập nhật theo task1 (12/2026)
+## Version 3.0 (build 1) — cập nhật theo task1 (12/2026)
+
+> App Store Connect: 2.0 đã Ready for Distribution; 3.0 đang Prepare for Submission. Code đã đặt `MARKETING_VERSION = 3.0`, `CURRENT_PROJECT_VERSION = 1` (nếu upload lỗi trùng build thì tăng lên). Team ký: organization `33FLK3D558`.
 
 ### Đã làm trong code
-- [x] `MARKETING_VERSION = 1.1.0`, `CURRENT_PROJECT_VERSION = 2` (project.pbxproj), `APP_VERSION` trong `src/lib/branding.ts`
+- [x] `MARKETING_VERSION = 3.0`, `CURRENT_PROJECT_VERSION = 1` (project.pbxproj), `APP_VERSION` trong `src/lib/branding.ts`
 - [x] `viewport-fit=cover` + header dùng chung `AppHeader` (nút back 48×48, chevron + "Quay lại", `padding-top: max(safe-area-inset-top, 12px)`) — sửa lỗi nút back khó bấm, header sát Dynamic Island
 - [x] Thanh tab dưới có `safe-bottom`, mỗi nút cao ≥ 48px
 - [x] Scope Google đổi từ `drive` (restricted, cần thẩm định CASA) sang **`drive.file`** — bỏ màn hình chọn thư mục có sẵn; app tự tạo thư mục gốc `PSI_DOCS` (gắn `appProperties.docvaultRoot=1`)
@@ -34,9 +36,11 @@
 
 ### Việc phải làm ngoài code
 - [ ] **Google Cloud — dùng CHUNG một project với web Hợp Đồng Online** (với `drive.file`, client khác project không thấy file của nhau):
-  - OAuth client **iOS** (bundle `com.psilab.docvault`) nằm trong project chung. Nếu tạo client mới: đặt `VITE_GOOGLE_CLIENT_ID` khi build và sửa URL scheme `com.googleusercontent.apps.<id>` trong `Info.plist`
+  - [x] OAuth client **iOS** "Doc Vault iOS" `6665982716-1t6a7l2sd4b4uec9o0bp9qsl8tsdp9b5` (project claw69, bundle `com.psilab.docvault`, team `33FLK3D558`) — đã gắn vào `useGoogleAuth.ts` + URL scheme `Info.plist` (12/2026). Trước đó iOS dùng chung client Android.
+  - OAuth client **iOS** nằm trong project chung. Nếu tạo client mới: đặt `VITE_GOOGLE_CLIENT_ID` khi build và sửa URL scheme `com.googleusercontent.apps.<id>` trong `Info.plist`
   - OAuth consent screen: **bỏ scope `.../auth/drive`**, chỉ giữ `drive.file` + `openid email profile` → không còn là restricted scope, không cần CASA
-- [ ] `npm run build -w doc-vault-mobile && npx cap sync ios` (đường dẫn plugin SPM giờ là `../../../../node_modules` vì repo chuyển sang npm workspaces)
+- [x] `npm run build -w doc-vault-mobile && npx cap sync ios` (đã chạy 12/2026)
+- (cũ) `npm run build -w doc-vault-mobile && npx cap sync ios` (đường dẫn plugin SPM giờ là `../../../../node_modules` vì repo chuyển sang npm workspaces)
 - [ ] Mở Xcode, kiểm tra `PrivacyInfo.xcprivacy` có trong *Build Phases → Copy Bundle Resources*; Archive → Upload
 - [ ] **App Privacy** trên App Store Connect: thêm *Other User Content* (tag, tên tài liệu) cho khớp privacy manifest
 - [ ] **Ảnh chụp màn hình mới** (luồng mới): (1) Trang chủ 4 category, (2) Chọn loại giấy tờ, (3) Chụp nhiều trang, (4) Xem lại trang, (5) Màn hình tag với tên file xem trước, (6) Tìm kiếm có bộ lọc. Bỏ ảnh "Drive Storage Selected" (không còn chọn thư mục)
@@ -44,7 +48,7 @@
 - [ ] **Test trên thiết bị**: iPhone 14 Pro Max (Dynamic Island) và iPhone SE (màn nhỏ, có nút Home): nút back bấm trúng ngay lần đầu, header không bị Dynamic Island che, tab bar không đè thanh home; đăng nhập lại (scope mới) → tạo thư mục → chụp 3 trang → tag → tải lên → mở trên Drive; tắt mạng → lưu offline → bật mạng → tự tải
 - [ ] Người dùng bản 1.0 phải **đăng nhập lại** (scope đổi). File cũ trong thư mục họ tự chọn trước đây vẫn nằm nguyên, nhưng app 1.1 không thấy nữa (giới hạn của `drive.file`)
 
-### What's New (1.1.0)
+### What's New (3.0)
 ```
 • Capture multi-page documents and merge them into a single PDF
 • New categories: Contracts & Invoices (by year/quarter), Certificates, Personal ID, Other
@@ -55,12 +59,12 @@
 ```
 
 ## Apple Developer Account
-- [x] Team ID `59TK72Z3PP` confirmed — belongs to Nathan Cheng's Apple Developer account ✅
+- [x] Team ID cũ `59TK72Z3PP` (tài khoản cá nhân Nathan) — **đã chuyển sang organization, team mới `33FLK3D558`** ✅
 - [x] Assigned **Admin** role in App Store Connect ✅
 - [x] Bundle ID `com.psilab.docvault` registered under Nathan's team ✅
 - [x] App registered in App Store Connect under Nathan's account ✅
 - [x] Distribution certificate + provisioning profile created via Automatic Signing ✅
-- [x] Note: Individual account — Nathan must archive all future builds from his own Mac ✅
+- [x] Note: Tài khoản đã là Organization; Cuong có quyền Admin nên tự Archive/Upload được từ Mac của mình (đăng nhập Xcode bằng tài khoản cá nhân) ✅
 
 ---
 
@@ -187,7 +191,7 @@ Initial release.
 - One **appeal** allowed per rejection at developer.apple.com/contact/app-store
 - **Expedited review** available for critical bugs or time-sensitive releases
 - Version number must be **incremented** for every new build upload (bump `CURRENT_PROJECT_VERSION` in Xcode)
-- For future updates: Nathan must archive again from his Mac — pull latest from git, `npm install && npm run build && npx cap sync ios`, then Archive
+- For future updates: Cuong (Admin của organization) có thể archive từ Mac của mình — pull latest from git, `npm install && npm run build && npx cap sync ios`, then Archive
 
 ---
 
@@ -209,14 +213,13 @@ Initial release.
 
 ---
 
-### For Future Updates — Archive Checklist (Nathan)
+### For Future Updates — Archive Checklist
 
 ```bash
-# On Nathan's Mac — pull latest code
 git pull origin master
+npm install            # tại thư mục gốc (npm workspaces)
+npm run build -w doc-vault-mobile
 cd mobile
-npm install
-npm run build
 npx cap sync ios
 npx cap open ios
 ```
