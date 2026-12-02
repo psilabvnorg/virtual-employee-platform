@@ -83,3 +83,11 @@ body {
     min-width: 48px;
   }
 }
+
+/* Minh hoạ trang Ảnh → PDF: trôi nhẹ + lấp lánh. */
+@keyframes hero-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes hero-twinkle { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.hero-float { animation: hero-float 4s ease-in-out infinite; }
+.hero-float-slow { animation: hero-float 5.5s ease-in-out infinite reverse; }
+.hero-twinkle { animation: hero-twinkle 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .hero-float, .hero-float-slow, .hero-twinkle { animation: none; } }

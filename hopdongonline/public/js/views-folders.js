@@ -32,7 +32,7 @@ async function viewFolders(root, params, query) {
         HDO.lite && d && d.configured
           ? '<button class="btn google" data-act="connect"><span class="g-logo">G</span>Đăng nhập với Google</button>'
           : HDO.lite
-            ? '<a class="btn primary" href="#/admin">Thiết lập kết nối Google (Quản trị)</a>'
+            ? '<p class="small muted" style="margin:0">Trang này chưa được cấu hình đăng nhập Google (<code>googleClientId</code> trong <code>public/js/config.js</code>).</p>'
             : '<a class="btn primary" href="#/settings">Kết nối ở Thiết lập</a>'
       }</div>`);
     const b = $('[data-act=connect]', root);

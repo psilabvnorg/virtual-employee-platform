@@ -104,7 +104,7 @@ export default function Settings() {
 
   return (
     <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
-      <AppHeader subtitle={t('app_name')} title={t('settings_title')} onBack={() => navigate('/', { replace: true })} />
+      <AppHeader subtitle={t('app_name')} title={t('settings_title')} onBack={() => navigate('/pdf', { replace: true })} />
 
       <div className="flex-1 px-4 pt-3 space-y-5">
         {error && <p className="text-red-400 text-xs break-all bg-red-500/10 rounded-xl px-3 py-2">{error}</p>}

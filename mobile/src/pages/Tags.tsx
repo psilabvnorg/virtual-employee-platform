@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { type DocMeta, buildFileName, folderPath, isValidYmd, labelOf, ymdToIso } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
+import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { draftMeta, setTags, suggestedDate, useDraft } from '../lib/draft';
 import { getStoredRoot, isSignedIn } from '../lib/drive';
@@ -98,7 +99,15 @@ export default function Tags() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto px-4 pt-2 pb-6 space-y-5">
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-6 space-y-5">
+        <StepProgress
+          current={4}
+          done={{
+            1: subtitle,
+            2: draft.picked ? draft.picked.name : t('pages', { count: draft.pageCount || draft.pages.length }),
+            3: draft.picked ? t('step_skipped') : `PDF · ${t('pages', { count: draft.pageCount || draft.pages.length })}`,
+          }}
+        />
         <p className="text-xs text-dim">{t('tags_hint')}</p>
         {!isSignedIn() && <p className="text-sm text-yellow-600 bg-yellow-500/15 rounded-xl px-3 py-2">{t('sign_in_first')}</p>}
         {error && (

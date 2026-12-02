@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
+import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useBackInterceptor } from '../lib/back';
 import { pickFromGallery, takePage } from '../lib/capture';
@@ -107,7 +108,8 @@ export default function Review() {
     <div className="min-h-dvh bg-ink flex flex-col">
       <AppHeader subtitle={subtitle} title={t('review_title')} right={<span className="mr-2 text-sm text-dim">{t('pages', { count: n })}</span>} />
 
-      <div className="flex-1 overflow-y-auto px-4 pt-2 pb-4">
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
+        <StepProgress current={3} done={{ 1: subtitle, 2: t('pages', { count: n }) }} />
         <p className="text-xs text-dim mb-3">{t('review_hint')}</p>
         {error && <p className="mb-3 text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
         <ol className="grid grid-cols-2 gap-3">

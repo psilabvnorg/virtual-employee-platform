@@ -126,7 +126,7 @@ export default function Onboard({ onComplete }: OnboardProps) {
   function finish() {
     localStorage.setItem(ONBOARD_KEY, 'true');
     onComplete();
-    navigate('/', { replace: true });
+    navigate('/pdf', { replace: true });
   }
 
   const isLastStep = step === STEPS - 1;

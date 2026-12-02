@@ -7,6 +7,7 @@ import { Share } from '@capacitor/share';
 import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { TabBar } from '../components/TabBar';
+import { CameraIcon, GalleryIcon, IconTile, PdfHeroArt } from '../components/PdfHeroArt';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { pickFromGallery, takePage } from '../lib/capture';
 import type { PageItem } from '../lib/draft';
@@ -169,24 +170,67 @@ export default function PdfTool() {
       <AppHeader back={false} subtitle={t('app_name')} title={t('pdf_title')} />
 
       <div className="flex-1 px-4 pt-3 space-y-4">
-        <p className="text-sm text-dim">{t('pdf_hint')}</p>
         {error && <p className="text-red-500 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
 
-        <div className="grid grid-cols-2 gap-3">
-          <button type="button" onClick={shoot} className="min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
-            📷 {n ? t('take_next') : t('take_page')}
-          </button>
-          <button type="button" onClick={() => add(pickFromGallery)} className="min-h-[56px] bg-card text-fg font-semibold rounded-2xl text-sm border border-line active:opacity-80">
-            🖼 {t('add_from_gallery')}
-          </button>
-        </div>
-
         {n === 0 ? (
-          <div className="flex flex-col items-center text-center gap-2 py-10 text-dim">
-            <span className="text-5xl">📄</span>
-            <p className="text-sm">{t('pdf_empty')}</p>
-          </div>
+          <>
+            {/* Màn hình trống: minh hoạ 3D + 2 nút lớn */}
+            <section className="relative overflow-hidden rounded-[28px] bg-card border border-line px-5 pt-4 pb-5 text-center shadow-[0_18px_40px_-24px_rgb(var(--c-accent)/0.55)]">
+              <div className="absolute -top-16 -right-14 w-44 h-44 rounded-full bg-accent/10" aria-hidden="true" />
+              <div className="absolute -bottom-20 -left-16 w-48 h-48 rounded-full bg-accent/5" aria-hidden="true" />
+              <PdfHeroArt className="relative w-full max-w-[300px] mx-auto h-auto" />
+              <h2 className="relative mt-1 text-[22px] leading-tight font-extrabold text-fg">{t('pdf_hero_title')}</h2>
+              <p className="relative mt-1.5 text-sm text-dim leading-relaxed">{t('pdf_hero_sub')}</p>
+              <div className="relative mt-3 flex flex-wrap justify-center gap-1.5">
+                {(['pdf_feat_order', 'pdf_feat_rotate', 'pdf_feat_share', 'pdf_feat_private'] as const).map((k) => (
+                  <span key={k} className="px-2.5 py-1 rounded-full bg-accent/10 text-accent text-xs font-semibold">✓ {t(k)}</span>
+                ))}
+              </div>
+            </section>
+
+            <button
+              type="button"
+              onClick={shoot}
+              className="w-full min-h-[92px] rounded-3xl px-4 flex items-center gap-4 text-left bg-gradient-to-br from-accent to-accent/80 text-on-accent shadow-[0_14px_28px_-14px_rgb(var(--c-accent)/0.9),inset_0_1px_0_rgba(255,255,255,.3)] active:scale-[0.98] transition-transform"
+            >
+              <IconTile inverted>
+                <CameraIcon />
+              </IconTile>
+              <span className="flex-1 min-w-0">
+                <span className="block text-lg font-bold">{t('take_page')}</span>
+                <span className="block text-sm opacity-85">{t('pdf_take_sub')}</span>
+              </span>
+              <span className="text-2xl opacity-80" aria-hidden="true">›</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => add(pickFromGallery)}
+              className="w-full min-h-[92px] rounded-3xl px-4 flex items-center gap-4 text-left bg-card text-fg border border-line shadow-[0_10px_24px_-16px_rgba(59,13,34,.35)] active:scale-[0.98] transition-transform"
+            >
+              <IconTile>
+                <GalleryIcon />
+              </IconTile>
+              <span className="flex-1 min-w-0">
+                <span className="block text-lg font-bold">{t('pdf_lib_title')}</span>
+                <span className="block text-sm text-dim">{t('pdf_lib_sub')}</span>
+              </span>
+              <span className="text-2xl text-faint" aria-hidden="true">›</span>
+            </button>
+          </>
         ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={shoot} className="min-h-[60px] rounded-2xl flex items-center justify-center gap-2 font-bold text-[15px] bg-gradient-to-br from-accent to-accent/80 text-on-accent shadow-[0_10px_22px_-12px_rgb(var(--c-accent)/0.9)] active:scale-[0.97] transition-transform">
+                <CameraIcon /> {t('take_next')}
+              </button>
+              <button type="button" onClick={() => add(pickFromGallery)} className="min-h-[60px] rounded-2xl flex items-center justify-center gap-2 font-semibold text-[15px] bg-card text-fg border border-line active:scale-[0.97] transition-transform">
+                <span className="text-accent"><GalleryIcon /></span> {t('add_from_gallery')}
+              </button>
+            </div>
+          </>
+        )}
+
+        {n > 0 && (
           <>
             <div className="flex items-center justify-between">
               <p className="text-xs text-dim">{t('review_hint')}</p>

@@ -13,6 +13,7 @@ npx cap open ios | android  # trong thư mục mobile/
 ```
 
 `VITE_GOOGLE_CLIENT_ID` (tuỳ chọn) đổi OAuth client iOS/Android — client phải thuộc **Google Cloud project dùng chung** với web.
+Đổi Client ID phải sửa cả 3 chỗ: `src/hooks/useGoogleAuth.ts` (hoặc `VITE_GOOGLE_CLIENT_ID`), URL scheme trong `android/app/src/main/AndroidManifest.xml` và `ios/App/App/Info.plist`. Web Hợp Đồng Online cần client **Web application** riêng (client Android không dùng được trên trình duyệt) — xem [hopdongonline/README.md → Google Client ID](../hopdongonline/README.md#google-client-id-đăng-nhập-google).
 
 ## Luồng
 

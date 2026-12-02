@@ -4,6 +4,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useBackInterceptor, goBack } from '../lib/back';
 import { pickFromGallery, pickPdf, takePage } from '../lib/capture';
@@ -79,7 +80,8 @@ export default function Capture() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto px-4 pt-3">
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-2">
+        <StepProgress current={2} done={{ 1: subtitle }} />
         {error && <p className="mb-3 text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
 
         {draft.picked ? (
@@ -110,7 +112,7 @@ export default function Capture() {
             )}
           </>
         ) : (
-          <div className="flex flex-col items-center text-center gap-3 pt-10 px-2">
+          <div className="flex flex-col items-center text-center gap-3 pt-4 px-2">
             <span className="text-6xl">📄</span>
             <p className="text-dim text-sm leading-relaxed">{t('capture_empty')}</p>
           </div>

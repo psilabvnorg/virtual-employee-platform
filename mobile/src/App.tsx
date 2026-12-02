@@ -22,10 +22,11 @@ import { goBack, runInterceptors } from './lib/back';
 import { useAutoDrain } from './hooks/useOfflineQueue';
 import { useLedgerAutoDrain } from './lib/ledger';
 
-const ROOT_PATHS = new Set(['/', '/onboard', '/settings']);
-/** Trang gốc của các tab khác "Thư mục": back thì về tab Thư mục. Tab Thu chi gồm danh sách TK, trang TK và trang tạo sổ. */
+const HOME = '/pdf';
+const ROOT_PATHS = new Set([HOME, '/onboard']);
+/** Trang gốc của các tab khác "Ảnh → PDF" (trang mặc định): back thì về Ảnh → PDF. Tab Thu chi gồm danh sách TK, trang TK và trang tạo sổ. */
 const isTabRoot = (p: string) =>
-  p === '/pdf' || p === '/settings' || p === '/ledger' || p === '/ledger/setup' || /^\/ledger\/a\/[^/]+$/.test(p);
+  p === '/' || p === '/settings' || p === '/ledger' || p === '/ledger/setup' || /^\/ledger\/a\/[^/]+$/.test(p);
 
 /**
  * Nút back cứng / cử chỉ vuốt back của Android: đi qua cùng logic với nút back trên header.
@@ -44,7 +45,7 @@ function useAndroidBack(onAskExit: () => void) {
     const handle = CapApp.addListener('backButton', () => {
       if (runInterceptors()) return;
       const path = pathRef.current;
-      if (isTabRoot(path)) navigate('/', { replace: true });
+      if (isTabRoot(path)) navigate(HOME, { replace: true });
       else if (ROOT_PATHS.has(path)) askRef.current();
       else goBack(navigate);
     });
@@ -83,7 +84,7 @@ export default function App() {
         <Route path="/ledger/new" element={guard(<AccountNew />)} />
         <Route path="/ledger/a/:id" element={guard(<AccountDetail />)} />
         <Route path="/ledger/a/:id/new/:kind" element={guard(<TransactionNew />)} />
-        <Route path="*" element={<Navigate to={onboarded ? '/' : '/onboard'} replace />} />
+        <Route path="*" element={<Navigate to={onboarded ? HOME : '/onboard'} replace />} />
       </Routes>
       <ConfirmDialog
         open={askExit}

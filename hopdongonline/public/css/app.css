@@ -480,6 +480,36 @@ canvas.pad { width: 100%; height: 150px; border: 1.5px dashed #b4bdd2; border-ra
 /* ---------- Ảnh → PDF ---------- */
 .scan-layout { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 22px; align-items: start; }
 .scan-layout .side-panel { position: sticky; top: 18px; }
+
+/* Tải tài liệu: 3 bước nằm ngang; bước đang làm sáng, bước sau mờ, bước trước ✓ */
+.up-flow { display: grid; grid-template-columns: minmax(250px, .8fr) minmax(0, 1.5fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
+.up-col { min-width: 0; }
+.up-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; font-size: 13px; }
+.up-progress b { color: var(--brand); }
+.up-progress .bars { display: flex; gap: 6px; flex: 0 1 260px; }
+.up-progress .bars i { height: 6px; flex: 1; border-radius: 99px; background: #dfe4f0; }
+.up-progress .bars i.on { background: var(--brand); }
+.up-col > .card + .card { margin-top: 16px; }
+.up-step { transition: opacity .2s, filter .2s, box-shadow .2s, border-color .2s; }
+.up-step.active { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(38, 71, 200, .14), var(--shadow); }
+.up-step.todo { opacity: .42; filter: grayscale(.5); }
+.up-step.todo:hover { opacity: .7; }
+.step-h { display: flex; align-items: center; gap: 10px; }
+.step-h .n { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: #e7eaf2; color: var(--muted); }
+.up-step.active .step-h .n { background: linear-gradient(145deg, #5b7cff, var(--brand)); color: #fff; box-shadow: 0 2px 0 var(--brand-deep); }
+.up-step.done .step-h .n { background: #1f9d55; color: #fff; font-size: 0; }
+.up-step.done .step-h .n::after { content: "✓"; font-size: 15px; }
+.step-next { margin-top: 14px; }
+.up-step:not(.active) .step-next { display: none; }
+.up-flow .dv-cats { grid-template-columns: 1fr 1fr; }
+.up-flow .dv-cat { padding: 10px 12px; }
+.up-flow .dropzone { padding: 26px 16px 22px; }
+@media (max-width: 1200px) {
+  .up-flow { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); }
+  .up-flow > .up-col:first-child { grid-column: 1 / -1; }
+  .up-flow .dv-cats { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}
+@media (max-width: 860px) { .up-flow { grid-template-columns: 1fr; } }
 .dropzone {
   display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; cursor: pointer; padding: 34px 20px 28px;
   border: 2px dashed #b9c3dc; border-radius: 20px; background: rgba(255, 255, 255, .7); perspective: 700px;

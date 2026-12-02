@@ -5,6 +5,7 @@ import { CATEGORIES, type CategoryId, isCategoryId, labelOf } from 'docvault-cor
 import { AppHeader } from '../components/AppHeader';
 import { TabBar } from '../components/TabBar';
 import { FolderBrowser } from '../components/FolderBrowser';
+import { StepProgress } from '../components/FlowSteps';
 import { startDraft } from '../lib/draft';
 import { categoryLabel, useLang } from '../lib/labels';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
@@ -37,6 +38,7 @@ export default function Home() {
 
       <section className="px-4 pt-3">
         <h2 className="text-lg font-bold text-fg mb-3">⬆️ {t('upload_to_drive')}</h2>
+        <StepProgress current={1} />
         {(last || queueCount > 0) && (
           <div className="flex flex-wrap gap-2 items-center mb-3">
             {last && (

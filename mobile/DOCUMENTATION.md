@@ -94,7 +94,7 @@ The app uses **Capacitor's in-app browser** to open Google's OAuth consent scree
 |---|---|
 | Client ID | `6665982716-qu3h9qa50liccdnkfl2ipgni9ds8spug.apps.googleusercontent.com` |
 | Redirect URI | `com.googleusercontent.apps.6665982716-qu3h9qa50liccdnkfl2ipgni9ds8spug:/oauth2redirect` |
-| Scopes | `openid email profile https://www.googleapis.com/auth/drive` |
+| Scopes | `openid email profile https://www.googleapis.com/auth/drive.file` |
 
 > **Note**: The redirect URI uses the **reverse client ID scheme** (`com.googleusercontent.apps.<client-id>`), which is the standard pattern for Android native OAuth apps.
 

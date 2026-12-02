@@ -40,13 +40,17 @@ async function viewUpload(root, params, query) {
         ? ''
         : `<div class="banner warn small">Chưa kết nối Google Drive: vẫn tạo PDF, tải về máy hoặc lưu vào kho được. <a href="#/settings">Kết nối ở Thiết lập</a> để tải thẳng lên Drive.</div>`
     }
-    <div class="scan-layout">
-      <div>
-        <div class="card"><h2>1. Loại tài liệu</h2>
+    <div class="up-progress" data-el="progress" aria-live="polite"></div>
+    <div class="up-flow">
+      <div class="up-col">
+        <section class="card up-step" data-step="1"><h2 class="step-h"><span class="n">1</span>Loại tài liệu</h2>
           <div class="dv-cats" data-el="cats"></div>
           <div data-el="doctypes"></div>
-        </div>
-        <div class="card"><h2>2. Trang tài liệu</h2>
+          <button class="btn block step-next" type="button" data-next="2">Tiếp: chọn trang →</button>
+        </section>
+      </div>
+      <div class="up-col">
+        <section class="card up-step" data-step="2"><h2 class="step-h"><span class="n">2</span>Trang tài liệu</h2>
           <label class="dropzone" data-el="drop">
             <input type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
             <div class="dz-stack"><i></i><i></i><i></i></div>
@@ -67,11 +71,12 @@ async function viewUpload(root, params, query) {
           </div>
           <div class="thumbs" data-el="thumbs"></div>
           <div data-el="picked"></div>
-        </div>
+          <button class="btn block step-next" type="button" data-next="3" disabled>Tiếp: gắn tag &amp; tải lên →</button>
+        </section>
         <div class="card hidden" data-el="ocr"></div>
       </div>
-      <div class="side-panel">
-        <div class="card"><h2>3. Gắn tag <span class="muted small" style="font-weight:400">— tuỳ chọn</span></h2>
+      <div class="up-col">
+        <section class="card up-step" data-step="3"><h2 class="step-h"><span class="n">3</span>Gắn tag &amp; tải lên <span class="muted small" style="font-weight:400">— tag tuỳ chọn</span></h2>
           <div class="small muted" style="margin-bottom:6px">Loại (type)</div>
           <div class="dv-chips" data-el="tags"></div>
           <form class="dv-addtag" data-el="addtag"><input type="text" maxlength="60" placeholder="Thêm tag mới…" aria-label="Thêm tag mới"><button class="btn sm" type="submit">＋ Thêm</button></form>
@@ -106,7 +111,7 @@ async function viewUpload(root, params, query) {
             <span class="muted small" data-el="count">Chưa có trang nào</span>
             <button class="btn sm danger hidden" data-act="clear">Xoá hết</button>
           </div>
-        </div>
+        </section>
         <div class="card hidden" data-el="result"></div>
       </div>
     </div>`;
@@ -124,6 +129,34 @@ async function viewUpload(root, params, query) {
     date: st.date || st.suggested.date,
   });
   const hasContent = () => st.items.length > 0 || !!st.picked;
+
+  // ---------- bước đang làm: sáng; bước sau: mờ; bước trước: ✓. Bấm / focus vào bước nào thì bước đó sáng. ----------
+  const steps = [...root.querySelectorAll('.up-step')];
+  let step = 0;
+  const setStep = (n) => {
+    if (n === step) return;
+    step = n;
+    for (const sec of steps) {
+      const k = Number(sec.dataset.step);
+      sec.classList.toggle('active', k === n);
+      sec.classList.toggle('done', k < n);
+      sec.classList.toggle('todo', k > n);
+    }
+    const left = steps.length - n;
+    el('progress').innerHTML = `<b>Bước ${n}/${steps.length}</b><span class="bars">${steps.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><span class="muted">${left ? `còn ${left} bước` : 'Bước cuối'}</span>`;
+  };
+  for (const sec of steps) {
+    const go = () => setStep(Number(sec.dataset.step));
+    sec.addEventListener('pointerdown', go);
+    sec.addEventListener('focusin', go);
+  }
+  root.querySelectorAll('[data-next]').forEach((b) => {
+    b.onclick = () => {
+      const n = Number(b.dataset.next);
+      setStep(n);
+      steps[n - 1].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+  });
   const dropBuilt = () => {
     if (st.built) URL.revokeObjectURL(st.built.url);
     st.built = null;
@@ -149,6 +182,7 @@ async function viewUpload(root, params, query) {
     renderCats();
     renderTags();
     renderPreview();
+    if (!C.getCategory(st.category).hasDocType) setTimeout(() => setStep(2), 150); // không có loại giấy tờ → xong bước 1
   };
   el('doctypes').onclick = (e) => {
     const b = e.target.closest('[data-doctype]');
@@ -156,6 +190,7 @@ async function viewUpload(root, params, query) {
     st.docType = b.dataset.doctype;
     renderCats();
     renderPreview();
+    setTimeout(() => setStep(2), 150);
   };
 
   // ---------- 3. tag ----------
@@ -241,6 +276,7 @@ async function viewUpload(root, params, query) {
     btn('upload').disabled = !any || !connected;
     btn('skip').disabled = !any || !connected;
     btn('clear').classList.toggle('hidden', !any);
+    $('[data-next="3"]', root).disabled = !any;
     el('count').textContent = st.picked
       ? `1 file PDF · ${fmtSize(st.picked.size)}`
       : st.items.length
@@ -275,6 +311,7 @@ async function viewUpload(root, params, query) {
     el('result').classList.add('hidden');
     renderPages();
     suggestDate();
+    setTimeout(() => setStep(3), 150);
   };
 
   // Dán ảnh từ clipboard (Ctrl+V). Chỉ xử lý khi clipboard có ảnh, nên dán chữ vào ô nhập vẫn bình thường.
@@ -446,6 +483,7 @@ async function viewUpload(root, params, query) {
       renderCats();
       renderPages();
       suggestDate();
+      setStep(2);
       el('drop').scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     const on = (name, fn) => {
@@ -460,6 +498,7 @@ async function viewUpload(root, params, query) {
       el('name').value = '';
       renderTags();
       next(null);
+      setStep(1);
     });
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
@@ -565,4 +604,5 @@ async function viewUpload(root, params, query) {
   renderTags();
   renderPages();
   renderPreview();
+  setStep(query.category || query.docType ? 2 : 1);
 }

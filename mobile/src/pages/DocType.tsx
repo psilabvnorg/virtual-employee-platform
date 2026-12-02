@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DOC_TYPES, type DocTypeId, labelOf, slugify } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
+import { StepProgress } from '../components/FlowSteps';
 import { setDocType, useDraft } from '../lib/draft';
 import { categoryLabel, useLang } from '../lib/labels';
 
@@ -23,6 +24,7 @@ export default function DocType() {
     <div className="min-h-dvh bg-ink flex flex-col">
       <AppHeader subtitle={categoryLabel(draft.category, lang)} title={t('doctype_title')} />
       <div className="px-4 pt-3 pb-8 safe-bottom space-y-3">
+        <StepProgress current={1} />
         <p className="text-sm text-dim">{t('doctype_hint')}</p>
         {draft.carried && (
           <p className="text-sm text-accent bg-accent/10 rounded-2xl px-4 py-3">

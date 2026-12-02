@@ -74,10 +74,40 @@ test/gdrive.js    kiểm thử quy tắc tên file / thư mục / trùng tên v�
 - Mô hình: `claude-opus-5-5` (đổi ở hằng `MODEL` trong `server/ai.js`).
 - Lịch sử trò chuyện lưu trong CSDL; mất `data/secret.key` (hoặc đổi `SECRET_KEY`) thì phải nhập lại API key.
 
+## Google Client ID (đăng nhập Google)
+
+Web **không có trang nhập Client ID**: mã được ghi sẵn trong code, người dùng chỉ bấm **Đăng nhập với Google**.
+
+| Nơi dùng | Ghi ở đâu | Loại OAuth client |
+|---|---|---|
+| Web (bản lite) | `public/js/config.js` → `googleClientId` | **Web application** |
+| App Doc Vault (Android/iOS) | `mobile/src/hooks/useGoogleAuth.ts` (hoặc biến `VITE_GOOGLE_CLIENT_ID` khi build) + URL scheme trong `mobile/android/app/src/main/AndroidManifest.xml` và `mobile/ios/App/App/Info.plist` | Android / iOS |
+| Web bản đầy đủ (có máy chủ) | `.env` → `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Web application |
+
+Web **không dùng lại được** Client ID của app điện thoại: Google chặn client loại Android/iOS trên trình duyệt
+(lỗi *"Storagerelay URI is not allowed for 'NATIVE_ANDROID' client type"*). Phải tạo thêm một client loại Web, nhưng
+**trong cùng Google Cloud project** với app (project của client `6665982716-…`), nếu không web và app sẽ không thấy
+file của nhau (quyền `drive.file`).
+
+Tạo / thay Client ID cho web:
+
+1. Mở [Google Cloud → Clients](https://console.cloud.google.com/auth/clients), chọn **đúng project** chứa client của app Doc Vault.
+2. Bật [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) nếu chưa bật.
+3. **Create client** → **Web application**. **Authorized JavaScript origins** thêm mọi địa chỉ chạy web, ví dụ
+   `https://virtual-employee-platform.vercel.app`, `https://psihub.me`, `http://localhost:5173`. Không cần redirect URI
+   hay Client Secret.
+4. [OAuth consent screen](https://console.cloud.google.com/auth/audience) đang ở **Testing** thì thêm Gmail người dùng vào
+   **Test users**, hoặc **Publish app**. Scope chỉ cần `.../auth/drive.file`.
+5. Chép Client ID (dạng `xxxx.apps.googleusercontent.com`) vào `googleClientId` trong `public/js/config.js`, commit
+   và deploy lại. Client mới tạo có thể cần vài phút mới đăng nhập được.
+
+Thay Client ID của app điện thoại: sửa **cả 3 chỗ** ở dòng thứ hai của bảng trên cho khớp nhau (URL scheme là
+`com.googleusercontent.apps.<phần trước .apps.googleusercontent.com>`), rồi build lại app.
+
 ## Google Drive
 
 - **Cách đơn giản cho khách hàng:** quản trị viên tạo ứng dụng Google một lần, ghi `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` vào `.env`. Khi đó khách hàng chỉ thấy nút **Đăng nhập với Google**, chọn Gmail, bấm Cho phép là xong. Không có `.env` thì mỗi tài khoản phải tự nhập Client ID / Secret.
-- Cần một OAuth client loại **Web application** trong Google Cloud (trang Thiết lập có hướng dẫn từng bước), bật **Google Drive API**, và khai báo redirect URI `<địa chỉ website>/api/gdrive/callback`. Nên chuyển ứng dụng sang **In production**: ở chế độ Testing, Google tự ngắt kết nối sau 7 ngày.
+- Cần một OAuth client loại **Web application** trong Google Cloud (xem mục **Google Client ID** ở trên), bật **Google Drive API**, và khai báo redirect URI `<địa chỉ website>/api/gdrive/callback`. Nên chuyển ứng dụng sang **In production**: ở chế độ Testing, Google tự ngắt kết nối sau 7 ngày.
 - Quyền xin là `drive.file`: phần mềm chỉ thấy, sửa được tệp và thư mục do chính nó (và các OAuth client **cùng Google Cloud project**, như app Doc Vault) tạo. Mobile và web phải chung một project (xem [DEPLOY.md](DEPLOY.md)).
 - Cấu trúc chung với app Doc Vault:
   ```
