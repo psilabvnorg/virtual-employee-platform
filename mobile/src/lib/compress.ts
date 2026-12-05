@@ -3,7 +3,7 @@ import { type CompressOptions, type PdfJsLike, compressImage, compressPdf, isPdf
 
 let pdfjsPromise: Promise<PdfJsLike> | null = null;
 
-function loadPdfJs(): Promise<PdfJsLike> {
+export function loadPdfJs(): Promise<PdfJsLike> {
   pdfjsPromise ??= Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'),
     import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),

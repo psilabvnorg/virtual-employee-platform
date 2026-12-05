@@ -2,12 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Capacitor } from '@capacitor/core';
-import { imagesToPdf } from 'docvault-core';
+import { imagesToPdf, uniqueName } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { TabBar } from '../components/TabBar';
 import { CameraIcon, GalleryIcon, IconTile, PdfHeroArt } from '../components/PdfHeroArt';
 import { LoadingOverlay } from '../components/LoadingOverlay';
+import { PdfPreview } from '../components/PdfPreview';
+import { useBackInterceptor } from '../lib/back';
+import { type Crumb, DriveFolderPicker } from '../components/DriveFolderPicker';
+import { getDrive } from '../lib/drive';
+import { openExternal } from '../lib/labels';
 import { pickFromGallery, takePage } from '../lib/capture';
 import type { PageItem } from '../lib/draft';
 import { saveFiles, savedNoticeKey, shareFiles } from '../lib/share';
@@ -55,6 +59,8 @@ export default function PdfTool() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [picking, setPicking] = useState(false);
+  const [driveLink, setDriveLink] = useState('');
   const [result, setResult] = useState<{ blob: Blob; url: string; pages: number } | null>(null);
 
   const setPages = (fn: (p: PageItem[]) => PageItem[]) =>
@@ -126,6 +132,7 @@ export default function PdfTool() {
     if (!result) return;
     setError('');
     setNotice('');
+    setDriveLink('');
     try {
       if ((await shareFiles([{ blob: result.blob, name: fileName }])) === 'saved') setNotice(t(savedNoticeKey()));
     } catch (err) {
@@ -137,11 +144,33 @@ export default function PdfTool() {
     if (!result) return;
     setError('');
     setNotice('');
+    setDriveLink('');
     try {
       await saveFiles([{ blob: result.blob, name: fileName }]);
       setNotice(t(savedNoticeKey()));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function saveToDrive(path: Crumb[]) {
+    if (!result) return;
+    const folder = path[path.length - 1];
+    setPicking(false);
+    setError('');
+    setNotice('');
+    setDriveLink('');
+    flushSync(() => setBusy(t('drive_uploading')));
+    try {
+      const drive = getDrive();
+      const name = uniqueName(fileName, await drive.namesIn(folder.id));
+      const file = await drive.uploadFile({ name, parentId: folder.id, data: result.blob, mimeType: 'application/pdf', description: 'Doc Vault' });
+      setNotice(t('drive_saved', { path: [...path.map((c) => c.name), file.name || name].join(' / ') }));
+      setDriveLink(file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy('');
     }
   }
 
@@ -151,16 +180,120 @@ export default function PdfTool() {
     setName(defaultName());
   }
 
+  const editPages = () => {
+    setError('');
+    setNotice('');
+    setDriveLink('');
+    setResult((r) => {
+      if (r) URL.revokeObjectURL(r.url);
+      return null;
+    });
+  };
+  // Back (Android) ở màn hình xem trước: quay lại sửa trang.
+  useBackInterceptor(() => {
+    editPages();
+    return true;
+  }, Boolean(result) && !picking);
+
   if (busy) return <LoadingOverlay message={busy} />;
   const n = pages.length;
+  const messages = (
+    <>
+      {error && <p className="shrink-0 text-red-500 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
+      {notice && (
+        <p className="shrink-0 text-green-700 text-sm bg-green-500/10 rounded-xl px-3 py-2 break-words">
+          ✓ {notice}
+          {driveLink && (
+            <button type="button" onClick={() => openExternal(driveLink)} className="ml-1 font-semibold underline underline-offset-2">
+              {t('open_drive')} ↗
+            </button>
+          )}
+        </p>
+      )}
+    </>
+  );
+
+  // Đã ghép xong: xem trước PDF + các nút lưu / chia sẻ, vừa một màn hình (không cuộn trang).
+  if (result) {
+    const action = 'min-h-[64px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[13px] font-bold active:scale-[0.97] transition-transform';
+    return (
+      <div className="h-dvh bg-app flex flex-col pb-tabbar overflow-hidden">
+        <AppHeader back={false} subtitle={t('app_name')} title={t('pdf_ready_title')} />
+
+        <div className="flex-1 min-h-0 flex flex-col gap-3 px-4 pt-2 pb-3">
+          {messages}
+
+          <div className="shrink-0 flex items-center gap-3">
+            <div className="w-10 h-12 rounded-lg bg-red-600 text-white font-black grid place-items-center text-[11px] shrink-0">PDF</div>
+            <div className="flex-1 min-w-0">
+              <label className="flex items-center gap-1.5 border-b border-dashed border-line focus-within:border-accent">
+                <input
+                  aria-label={t('pdf_name')}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={100}
+                  className="flex-1 min-w-0 bg-transparent text-fg font-semibold text-[15px] py-1 outline-none"
+                />
+                <span className="text-dim text-sm shrink-0">.pdf ✎</span>
+              </label>
+              <p className="text-dim text-xs mt-0.5">
+                {t('pages', { count: result.pages })} · {fmtSize(result.blob.size)}
+              </p>
+            </div>
+          </div>
+
+          <PdfPreview blob={result.blob} className="flex-1 min-h-[160px]" />
+
+          <div className="shrink-0 grid grid-cols-3 gap-2">
+            <button type="button" onClick={save} className={`${action} bg-accent text-on-accent shadow-[0_10px_22px_-12px_rgb(var(--c-accent)/0.9)]`}>
+              <span className="text-xl" aria-hidden="true">💾</span>
+              {t('save_short')}
+            </button>
+            <button type="button" onClick={share} className={`${action} bg-card text-accent border border-accent`}>
+              <span className="text-xl" aria-hidden="true">📤</span>
+              {t('share_action')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setPicking(true);
+              }}
+              className={`${action} bg-card text-accent border border-accent`}
+            >
+              <span className="text-xl" aria-hidden="true">☁️</span>
+              {t('drive_short')}
+            </button>
+          </div>
+          <div className="shrink-0 grid grid-cols-2 gap-2 -mt-1">
+            <button type="button" onClick={editPages} className="min-h-[44px] rounded-xl text-fg2 text-sm font-semibold active:bg-fg/5">
+              ← {t('pdf_edit_pages')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCompressInput([{ blob: result.blob, name: fileName }]);
+                navigate('/compress');
+              }}
+              className="min-h-[44px] rounded-xl text-fg2 text-sm font-semibold active:bg-fg/5"
+            >
+              🗜️ {t('compress_short')} · {fmtSize(result.blob.size)}
+            </button>
+          </div>
+        </div>
+
+        <DriveFolderPicker open={picking} onCancel={() => setPicking(false)} onPick={saveToDrive} />
+        <TabBar active="pdf" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-app flex flex-col pb-tabbar">
       <AppHeader back={false} subtitle={t('app_name')} title={t('pdf_title')} />
 
       <div className="flex-1 px-4 pt-3 space-y-4">
-        {error && <p className="text-red-500 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
-        {notice && <p className="text-green-700 text-sm bg-green-500/10 rounded-xl px-3 py-2 break-words">{notice}</p>}
+        {messages}
 
         {n === 0 ? (
           <>
@@ -267,50 +400,17 @@ export default function PdfTool() {
               />
             </label>
 
-            {result ? (
-              <div className="bg-card rounded-2xl p-4 border border-accent space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-14 rounded-lg bg-red-600 text-white font-black flex items-center justify-center text-xs shrink-0">PDF</div>
-                  <div className="min-w-0">
-                    <p className="text-fg font-semibold break-all">{fileName}</p>
-                    <p className="text-dim text-xs">
-                      {t('pages', { count: result.pages })} · {fmtSize(result.blob.size)}
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <button type="button" onClick={save} className="min-h-[52px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
-                    💾 {t('save_to_device')}
-                  </button>
-                  <button type="button" onClick={share} className="min-h-[52px] bg-card text-accent font-bold rounded-2xl text-base border border-accent active:opacity-80">
-                    📤 {t('share_action')}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCompressInput([{ blob: result.blob, name: fileName }]);
-                    navigate('/compress');
-                  }}
-                  className="w-full min-h-[48px] bg-card text-fg font-semibold rounded-2xl text-sm border border-line active:opacity-80"
-                >
-                  🗜️ {t('compress_this')} ({fmtSize(result.blob.size)})
-                </button>
-                {!Capacitor.isNativePlatform() && (
-                  <a href={result.url} target="_blank" rel="noopener" className="block text-center text-accent text-sm underline underline-offset-2 min-h-[40px] leading-[40px]">
-                    {t('pdf_open')}
-                  </a>
-                )}
-              </div>
-            ) : (
-              <button type="button" onClick={makePdf} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
-                {t('make_pdf')} ({t('pages', { count: n })})
+            {/* Nút ghép luôn nằm ngay trên thanh tab, không phải cuộn xuống mới thấy. */}
+            <div className="sticky z-10 -mx-4 px-4 pt-3 pb-3 bg-gradient-to-t from-app via-app to-app/0" style={{ bottom: 'calc(4.5rem + var(--sab))' }}>
+              <button type="button" onClick={makePdf} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base shadow-[0_12px_24px_-12px_rgb(var(--c-accent)/0.9)] active:opacity-80">
+                📄 {t('make_pdf')} ({t('pages', { count: n })})
               </button>
-            )}
+            </div>
           </>
         )}
       </div>
 
+      <DriveFolderPicker open={picking} onCancel={() => setPicking(false)} onPick={saveToDrive} />
       <TabBar active="pdf" />
     </div>
   );
