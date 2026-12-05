@@ -7,7 +7,7 @@ import { TabBar } from '../components/TabBar';
 import { IconTile } from '../components/PdfHeroArt';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { compressFile, compressedName, isPdfFile, pickFiles } from '../lib/compress';
-import { shareFiles } from '../lib/share';
+import { saveFiles, savedNoticeKey, shareFiles } from '../lib/share';
 
 /**
  * Nén PDF / ảnh xuống dưới một dung lượng (vd. 2 MB → 1 MB, 10 MB → dưới 2 MB), ngay trên máy, không cần mạng.
@@ -61,6 +61,7 @@ export default function Compress() {
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [results, setResults] = useState<Output[] | null>(null);
 
   async function load(files: { blob: Blob; name: string }[]) {
@@ -118,13 +119,27 @@ export default function Compress() {
 
   async function share() {
     if (!results) return;
+    setError('');
+    setNotice('');
     try {
-      await shareFiles(results.map((r) => ({ blob: r.out, name: r.outName })));
+      if ((await shareFiles(results.map((r) => ({ blob: r.out, name: r.outName })))) === 'saved') setNotice(t(savedNoticeKey()));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!/cancel|abort/i.test(msg)) setError(msg);
     }
   }
+  async function save() {
+    if (!results) return;
+    setError('');
+    setNotice('');
+    try {
+      await saveFiles(results.map((r) => ({ blob: r.out, name: r.outName })));
+      setNotice(t(savedNoticeKey()));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
 
   if (busy) return <LoadingOverlay message={busy} />;
   const totalBefore = results?.reduce((a, r) => a + r.before, 0) ?? 0;
@@ -136,6 +151,7 @@ export default function Compress() {
 
       <div className="flex-1 px-4 pt-3 space-y-4">
         {error && <p className="text-red-500 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
+        {notice && <p className="text-green-700 text-sm bg-green-500/10 rounded-xl px-3 py-2 break-words">{notice}</p>}
 
         {!inputs.length ? (
           <>
@@ -207,9 +223,14 @@ export default function Compress() {
                     {t('compress_total')}: <b className="text-fg">{formatBytes(totalBefore)} → {formatBytes(totalAfter)}</b>
                   </p>
                 )}
-                <button type="button" onClick={share} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
-                  📤 {t('compress_share', { count: results.length })}
-                </button>
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={save} className="min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
+                    💾 {t('save_to_device')}
+                  </button>
+                  <button type="button" onClick={share} className="min-h-[56px] bg-card text-accent font-bold rounded-2xl text-base border border-accent active:opacity-80">
+                    📤 {t('share_action')}
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <button type="button" onClick={() => setResults(null)} className="min-h-[48px] bg-card text-fg font-semibold rounded-2xl text-sm border border-line active:opacity-80">
                     {t('compress_change_target')}

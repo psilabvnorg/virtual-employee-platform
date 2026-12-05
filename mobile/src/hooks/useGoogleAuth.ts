@@ -107,6 +107,18 @@ async function handleOAuthRedirect(data: { url: string }) {
   }
 }
 
+/**
+ * Refresh token không còn dùng được (Google trả invalid_grant): người dùng thu hồi quyền, đổi mật khẩu,
+ * token bị cấp bởi client khác, hoặc OAuth consent screen đang ở chế độ "Testing" (token hết hạn sau 7 ngày).
+ * Chỉ có cách đăng nhập lại.
+ */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('session_expired');
+    this.name = 'SessionExpiredError';
+  }
+}
+
 export async function refreshAccessToken(
   refreshToken: string,
 ): Promise<{ accessToken: string; expiresAt: number }> {
@@ -120,7 +132,13 @@ export async function refreshAccessToken(
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
   });
-  if (!resp.ok) throw new Error(`Token refresh failed: ${await resp.text()}`);
+  if (!resp.ok) {
+    const body = await resp.text();
+    let code = '';
+    try { code = (JSON.parse(body) as { error?: string }).error ?? ''; } catch { /* không phải JSON */ }
+    if (code === 'invalid_grant' || code === 'unauthorized_client') throw new SessionExpiredError();
+    throw new Error(`Token refresh failed: ${body}`);
+  }
   const tokens = await resp.json();
   return {
     accessToken: tokens.access_token as string,

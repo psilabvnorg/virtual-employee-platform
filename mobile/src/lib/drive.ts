@@ -1,7 +1,9 @@
 // Phiên Google Drive của app: access token (tự làm mới) + thư mục gốc Doc Vault.
 // Toàn bộ thao tác Drive đi thẳng từ điện thoại lên Google (không qua backend), dùng docvault-core.
 import { DEFAULT_ROOT_NAME, DriveClient, createDrive, type DriveFile } from 'docvault-core';
-import { getStoredUser, refreshAccessToken, storeUser } from '../hooks/useGoogleAuth';
+import { SessionExpiredError, clearUser, getStoredUser, refreshAccessToken, storeUser } from '../hooks/useGoogleAuth';
+
+export { SessionExpiredError };
 
 const ROOT_KEY = 'doc-vault-root';
 const LEGACY_FOLDER_KEY = 'doc-vault-root-folder';
@@ -29,6 +31,12 @@ async function refresh(): Promise<string> {
     .then(({ accessToken, expiresAt }) => {
       storeUser({ ...user, accessToken, expiresAt });
       return accessToken;
+    })
+    .catch((err) => {
+      // Phiên Google đã chết: xoá để app chuyển sang trạng thái chưa đăng nhập (tài liệu vào hàng đợi offline,
+      // màn hình nhắc đăng nhập lại) thay vì lần nào cũng thử làm mới rồi báo lỗi thô.
+      if (err instanceof SessionExpiredError) clearUser();
+      throw err;
     })
     .finally(() => (refreshing = null));
   return refreshing;

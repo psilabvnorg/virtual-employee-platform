@@ -7,7 +7,7 @@ import { AppHeader } from '../components/AppHeader';
 import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { draftMeta, setTags, suggestedDate, useDraft } from '../lib/draft';
-import { getStoredRoot, isSignedIn } from '../lib/drive';
+import { SessionExpiredError, getStoredRoot, isSignedIn } from '../lib/drive';
 import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 import { useTags } from '../lib/tags';
 import { uploadDocument } from '../lib/upload';
@@ -30,6 +30,7 @@ export default function Tags() {
   const [newTag, setNewTag] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [expired, setExpired] = useState(false);
 
   if (!draft.category) return <Navigate to="/" replace />;
   if (!draft.pdf) return <Navigate to={draft.pages.length ? '/review' : '/capture'} replace />;
@@ -58,6 +59,7 @@ export default function Tags() {
 
   async function save(m: DocMeta, forceOffline = false) {
     setError('');
+    setExpired(false);
     flushSync(() => setBusy(true));
     const pdf = draft.pdf!;
     const pageCount = draft.pageCount || 1;
@@ -70,7 +72,10 @@ export default function Tags() {
       const up = await uploadDocument(m, pdf);
       navigate('/done', { replace: true, state: { status: 'uploaded', fileName: up.name, link: up.webViewLink, meta: m } satisfies DoneState });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof SessionExpiredError) {
+        setExpired(true);
+        setError(t('session_expired'));
+      } else setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -109,14 +114,21 @@ export default function Tags() {
           }}
         />
         <p className="text-xs text-dim">{t('tags_hint')}</p>
-        {!isSignedIn() && <p className="text-sm text-yellow-600 bg-yellow-500/15 rounded-xl px-3 py-2">{t('sign_in_first')}</p>}
+        {!isSignedIn() && !expired && <p className="text-sm text-yellow-600 bg-yellow-500/15 rounded-xl px-3 py-2">{t('sign_in_first')}</p>}
         {error && (
           <div className="text-sm bg-red-500/10 rounded-xl px-3 py-3 space-y-2">
             <p className="text-red-500 font-semibold">{t('upload_failed')}</p>
             <p className="text-red-400 break-words">{error}</p>
-            <button type="button" onClick={() => save({ ...meta, date }, true)} className="min-h-[44px] text-accent underline underline-offset-2">
-              {t('save_offline')}
-            </button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {expired && (
+                <button type="button" onClick={() => navigate('/settings')} className="min-h-[44px] px-4 rounded-xl bg-accent text-on-accent font-bold">
+                  {t('sign_in_again')}
+                </button>
+              )}
+              <button type="button" onClick={() => save({ ...meta, date }, true)} className="min-h-[44px] text-accent underline underline-offset-2">
+                {t('save_offline')}
+              </button>
+            </div>
           </div>
         )}
 

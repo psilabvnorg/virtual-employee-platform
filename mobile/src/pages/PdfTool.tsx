@@ -10,7 +10,7 @@ import { CameraIcon, GalleryIcon, IconTile, PdfHeroArt } from '../components/Pdf
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { pickFromGallery, takePage } from '../lib/capture';
 import type { PageItem } from '../lib/draft';
-import { shareFiles } from '../lib/share';
+import { saveFiles, savedNoticeKey, shareFiles } from '../lib/share';
 import { setCompressInput } from './Compress';
 
 /**
@@ -54,6 +54,7 @@ export default function PdfTool() {
   const [name, setNameState] = useState(keptName || defaultName());
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [result, setResult] = useState<{ blob: Blob; url: string; pages: number } | null>(null);
 
   const setPages = (fn: (p: PageItem[]) => PageItem[]) =>
@@ -123,13 +124,27 @@ export default function PdfTool() {
   }
   async function share() {
     if (!result) return;
+    setError('');
+    setNotice('');
     try {
-      await shareFiles([{ blob: result.blob, name: fileName }]);
+      if ((await shareFiles([{ blob: result.blob, name: fileName }])) === 'saved') setNotice(t(savedNoticeKey()));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!/cancel|abort/i.test(msg)) setError(msg);
     }
   }
+  async function save() {
+    if (!result) return;
+    setError('');
+    setNotice('');
+    try {
+      await saveFiles([{ blob: result.blob, name: fileName }]);
+      setNotice(t(savedNoticeKey()));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   function startOver() {
     pages.forEach((p) => URL.revokeObjectURL(p.url));
     setPages(() => []);
@@ -145,6 +160,7 @@ export default function PdfTool() {
 
       <div className="flex-1 px-4 pt-3 space-y-4">
         {error && <p className="text-red-500 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
+        {notice && <p className="text-green-700 text-sm bg-green-500/10 rounded-xl px-3 py-2 break-words">{notice}</p>}
 
         {n === 0 ? (
           <>
@@ -262,9 +278,14 @@ export default function PdfTool() {
                     </p>
                   </div>
                 </div>
-                <button type="button" onClick={share} className="w-full min-h-[52px] bg-accent text-on-accent font-bold rounded-2xl active:opacity-80">
-                  📤 {t('pdf_share')}
-                </button>
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={save} className="min-h-[52px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
+                    💾 {t('save_to_device')}
+                  </button>
+                  <button type="button" onClick={share} className="min-h-[52px] bg-card text-accent font-bold rounded-2xl text-base border border-accent active:opacity-80">
+                    📤 {t('share_action')}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {

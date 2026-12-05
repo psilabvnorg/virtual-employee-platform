@@ -46,9 +46,18 @@
 
 html, body, #root {
   height: 100%;
-  min-height: 100dvh;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* iOS chạy với scrollEnabled: false (capacitor.config.ts) để cả app không nảy như trang web, nên WebView
+   không tự cuộn tài liệu nữa: #root là vùng cuộn duy nhất của mọi trang. */
+html, body {
+  overflow: hidden;
+}
+#root {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 body {

@@ -63,6 +63,11 @@ export default function App() {
   useAndroidBack(() => setAskExit(true));
   useAutoDrain();
   useLedgerAutoDrain();
+  // #root là vùng cuộn chung của mọi trang (src/index.css): sang trang mới thì về đầu trang.
+  const { pathname } = useLocation();
+  useEffect(() => {
+    document.getElementById('root')?.scrollTo(0, 0);
+  }, [pathname]);
 
   const guard = (el: React.ReactElement) => (onboarded ? el : <Navigate to="/onboard" replace />);
 
