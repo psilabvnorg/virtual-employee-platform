@@ -722,3 +722,67 @@ table.t tr.ledger-on td { background: var(--brand-soft); }
 .bulk-st.run { color: var(--brand); }
 .bulk-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
 .btn.ghost { border-color: transparent; box-shadow: none; background: none; }
+
+/* ---------- Kế toán ---------- */
+.acc-nav { display: flex; flex-wrap: wrap; gap: 4px; margin: -6px 0 18px; padding: 4px; background: #eef1f8; border-radius: 12px; }
+.acc-nav a { padding: 7px 12px; border-radius: 9px; font-weight: 600; font-size: 13.5px; color: var(--muted); text-decoration: none; }
+.acc-nav a:hover { color: var(--ink); background: rgba(255, 255, 255, .6); }
+.acc-nav a.active { color: var(--brand); background: #fff; box-shadow: 0 2px 0 #d5dbea, 0 6px 12px -6px rgba(15, 26, 51, .3); }
+.chip-role { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; background: var(--ok-soft); color: var(--ok); }
+.chip-role.ro { background: var(--warn-soft); color: var(--warn); }
+.acc-ro .acc-w { display: none !important; }
+.acc-2col { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.acc-2col > .card, .acc-2col > div > .card:first-child { margin-top: 0; }
+.acc-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.acc-toolbar .filters { margin: 0; align-items: center; }
+.acc-toolbar h2 { margin: 0; }
+.acc-quick { margin-bottom: 18px; flex-wrap: wrap; }
+.acc-h2 { font-size: 16px; margin: 4px 0 10px; }
+.acc-todo { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.acc-todo li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcff; }
+.acc-steps { padding-left: 22px; margin: 6px 0 12px; display: grid; gap: 10px; }
+.acc-steps li.done::marker { content: '✓  '; color: var(--ok); font-weight: 800; }
+.acc-steps li.bad::marker { content: '✕  '; color: var(--bad); font-weight: 800; }
+.acc-steps li.done > b, .acc-steps li.done > a { color: var(--ok); }
+.acc-steps li.sub { list-style: none; margin-top: -6px; }
+.acc-checks { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
+table.acc-t td { padding: 7px 8px; font-size: 13.5px; }
+table.acc-t tr.acc-e1 td { border-top: 1px solid var(--line); }
+table.t tr.acc-hl td { background: #fff8e1; }
+table.t tr.acc-bad td { background: var(--bad-soft); }
+.acc-rowact { text-align: right; }
+.acc-rowact .btn { margin-left: 4px; }
+.acc-warn { color: var(--warn); font-weight: 800; cursor: help; margin-right: 4px; }
+.acc-drop { padding: 26px 20px; margin-bottom: 6px; }
+.acc-review td { vertical-align: top; }
+.acc-review select { min-width: 140px; margin-bottom: 4px; }
+.acc-review label.small { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.acc-total { font-size: 15px; margin: 0 0 12px; }
+.acc-total b { font-size: 18px; }
+table.acc-lines { margin: 6px 0 8px; }
+table.acc-lines td { padding: 3px 4px; }
+table.acc-lines input, table.acc-lines select, table.acc-grid input { padding: 5px 7px; font-size: 13px; }
+table.acc-grid td { padding: 4px 6px; vertical-align: middle; }
+.acc-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
+.acc-fs[disabled] { opacity: .6; }
+fieldset.acc-fs legend { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+.acc-choice { margin: 8px 0 12px; }
+.acc-choice > span { display: block; font-size: 12.5px; font-weight: 700; color: #36415c; margin-bottom: 6px; }
+.acc-choice .check { margin-bottom: 4px; }
+.acc-setup h3 { margin: 18px 0 10px; font-size: 14px; color: var(--brand); }
+.acc-rtabs { margin-bottom: 12px; flex-wrap: wrap; }
+.acc-rhead { margin-bottom: 10px; }
+.acc-rhead h2 { margin-bottom: 2px; }
+table.acc-report td { padding: 6px 10px; font-size: 13.5px; }
+table.acc-report th.c { text-align: center; }
+table.acc-report tr.acc-rh td { font-weight: 800; background: #f3f5fb; text-transform: uppercase; font-size: 12px; letter-spacing: .03em; }
+table.acc-report tr.acc-rb td { font-weight: 700; }
+table.acc-report tr.acc-ri td { font-style: italic; color: #36415c; }
+table.acc-report tr.acc-drill { cursor: pointer; }
+table.acc-report tr.acc-drill:hover td { background: var(--brand-soft); }
+.acc-status { margin-left: 6px; }
+.acc-merge { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; columns: 2; }
+.acc-log { padding: 6px 0; border-bottom: 1px solid #eef1f7; }
+@media (max-width: 1000px) { .acc-2col, .row3 { grid-template-columns: 1fr; } .acc-merge { columns: 1; } }
+.modal.wide:has(.acc-review, table.acc-t, [data-el=inv], [data-el=je]) { max-width: 1120px; }

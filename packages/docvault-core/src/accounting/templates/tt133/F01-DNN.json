@@ -1,0 +1,15 @@
+{
+  "id": "F01-DNN",
+  "title": "BẢNG CÂN ĐỐI TÀI KHOẢN",
+  "kind": "trial",
+  "columns": [
+    { "id": "openDr", "label": "Số dư đầu kỳ — Nợ" },
+    { "id": "openCr", "label": "Số dư đầu kỳ — Có" },
+    { "id": "movDr", "label": "Số phát sinh trong kỳ — Nợ" },
+    { "id": "movCr", "label": "Số phát sinh trong kỳ — Có" },
+    { "id": "closeDr", "label": "Số dư cuối kỳ — Nợ" },
+    { "id": "closeCr", "label": "Số dư cuối kỳ — Có" }
+  ],
+  "rows": [],
+  "checks": []
+}

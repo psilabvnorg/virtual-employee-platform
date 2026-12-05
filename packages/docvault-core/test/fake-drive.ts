@@ -10,6 +10,9 @@ export interface FakeFile {
   content?: Uint8Array;
   createdTime: string;
   modifiedTime: string;
+  /** Người dùng hiện tại chỉ có quyền xem (giả lập file người khác chia sẻ) */
+  readOnly?: boolean;
+  permissions?: { type: string; role: string; emailAddress?: string }[];
 }
 
 const STR = `'((?:\\\\.|[^'\\\\])*)'`;
@@ -43,8 +46,8 @@ export function createFakeDrive() {
   const calls: string[] = [];
   const now = () => new Date((clock += 1000)).toISOString();
   const view = (f: FakeFile) => {
-    const { content, ...rest } = f;
-    return { ...rest, webViewLink: `https://drive.google.com/file/d/${f.id}/view`, size: content ? String(content.length) : undefined };
+    const { content, readOnly, ...rest } = f;
+    return { ...rest, capabilities: { canEdit: !readOnly }, webViewLink: `https://drive.google.com/file/d/${f.id}/view`, size: content ? String(content.length) : undefined };
   };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -94,6 +97,15 @@ export function createFakeDrive() {
       f.content = raw;
       f.modifiedTime = now();
       return json(200, view(f));
+    }
+    const perm = /^\/drive\/v3\/files\/([^/]+)\/permissions$/.exec(p);
+    if (perm && method === 'POST') {
+      const f = files.get(decodeURIComponent(perm[1]));
+      if (!f) return json(404, { error: { code: 404, message: 'File not found' } });
+      if (f.readOnly) return json(403, { error: { code: 403, message: 'The user does not have sufficient permissions for this file.', errors: [{ reason: 'insufficientFilePermissions' }] } });
+      const body = JSON.parse(new TextDecoder().decode(raw));
+      (f.permissions ??= []).push(body);
+      return json(200, { id: `p${f.permissions.length}`, ...body });
     }
     const m = /^\/drive\/v3\/files\/([^/]+)$/.exec(p);
     if (m) {

@@ -6,3 +6,5 @@ export * from './tags.ts';
 export * from './search.ts';
 export * from './ledger/index.ts';
 export * from './compress.ts';
+export * from './xlsx.ts';
+export * from './accounting/index.ts';

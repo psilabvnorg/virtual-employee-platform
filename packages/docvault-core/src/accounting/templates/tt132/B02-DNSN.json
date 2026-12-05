@@ -1,0 +1,20 @@
+{
+  "id": "B02-DNSN",
+  "title": "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH",
+  "subtitle": "(Mẫu DN siêu nhỏ — chỉ tiêu cần kế toán xác nhận theo TT 132/2018)",
+  "kind": "income",
+  "columns": [
+    { "id": "current", "label": "Kỳ này" },
+    { "id": "previous", "label": "Kỳ trước" }
+  ],
+  "rows": [
+    { "code": "01", "label": "1. Doanh thu bán hàng và cung cấp dịch vụ", "expr": "PSC(511)-PSN(511)" },
+    { "code": "02", "label": "2. Giá vốn hàng bán", "expr": "RN(632)" },
+    { "code": "03", "label": "3. Chi phí quản lý kinh doanh", "expr": "RN(642)" },
+    { "code": "04", "label": "4. Doanh thu, chi phí hoạt động tài chính và khác (thuần)", "expr": "RC(515)+RC(711)-RN(635)-RN(811)" },
+    { "code": "50", "label": "5. Tổng lợi nhuận kế toán trước thuế (50 = 01 - 02 - 03 + 04)", "expr": "[01]-[02]-[03]+[04]", "bold": true },
+    { "code": "51", "label": "6. Chi phí thuế TNDN", "expr": "RN(821)" },
+    { "code": "60", "label": "7. Lợi nhuận sau thuế TNDN (60 = 50 - 51)", "expr": "[50]-[51]", "bold": true, "total": true }
+  ],
+  "checks": []
+}

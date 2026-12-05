@@ -1,0 +1,42 @@
+{
+  "id": "B03-DNN",
+  "title": "BÁO CÁO LƯU CHUYỂN TIỀN TỆ",
+  "subtitle": "(Theo phương pháp trực tiếp)",
+  "kind": "cashflow",
+  "submit": true,
+  "columns": [
+    { "id": "current", "label": "Kỳ này" },
+    { "id": "previous", "label": "Kỳ trước" }
+  ],
+  "rows": [
+    { "label": "I. Lưu chuyển tiền từ hoạt động kinh doanh", "heading": true },
+    { "code": "01", "label": "1. Tiền thu từ bán hàng, cung cấp dịch vụ và doanh thu khác", "expr": "CF(01)" },
+    { "code": "02", "label": "2. Tiền chi trả cho người cung cấp hàng hóa và dịch vụ", "expr": "CF(02)" },
+    { "code": "03", "label": "3. Tiền chi trả cho người lao động", "expr": "CF(03)" },
+    { "code": "04", "label": "4. Tiền lãi vay đã trả", "expr": "CF(04)" },
+    { "code": "05", "label": "5. Thuế thu nhập doanh nghiệp đã nộp", "expr": "CF(05)" },
+    { "code": "06", "label": "6. Tiền thu khác từ hoạt động kinh doanh", "expr": "CF(06)" },
+    { "code": "07", "label": "7. Tiền chi khác cho hoạt động kinh doanh", "expr": "CF(07)" },
+    { "code": "20", "label": "Lưu chuyển tiền thuần từ hoạt động kinh doanh", "expr": "[01]+[02]+[03]+[04]+[05]+[06]+[07]", "bold": true },
+    { "label": "II. Lưu chuyển tiền từ hoạt động đầu tư", "heading": true },
+    { "code": "21", "label": "1. Tiền chi để mua sắm, xây dựng TSCĐ, BĐSĐT và các tài sản dài hạn khác", "expr": "CF(21)" },
+    { "code": "22", "label": "2. Tiền thu từ thanh lý, nhượng bán TSCĐ, BĐSĐT và các tài sản dài hạn khác", "expr": "CF(22)" },
+    { "code": "23", "label": "3. Tiền chi cho vay, đầu tư góp vốn vào đơn vị khác", "expr": "CF(23)" },
+    { "code": "24", "label": "4. Tiền thu hồi cho vay, đầu tư góp vốn vào đơn vị khác", "expr": "CF(24)" },
+    { "code": "25", "label": "5. Tiền thu lãi cho vay, cổ tức và lợi nhuận được chia", "expr": "CF(25)" },
+    { "code": "30", "label": "Lưu chuyển tiền thuần từ hoạt động đầu tư", "expr": "[21]+[22]+[23]+[24]+[25]", "bold": true },
+    { "label": "III. Lưu chuyển tiền từ hoạt động tài chính", "heading": true },
+    { "code": "31", "label": "1. Tiền thu từ phát hành cổ phiếu, nhận vốn góp của chủ sở hữu", "expr": "CF(31)" },
+    { "code": "32", "label": "2. Tiền trả lại vốn góp cho các chủ sở hữu, mua lại cổ phiếu của doanh nghiệp đã phát hành", "expr": "CF(32)" },
+    { "code": "33", "label": "3. Tiền thu từ đi vay", "expr": "CF(33)" },
+    { "code": "34", "label": "4. Tiền trả nợ gốc vay và nợ thuê tài chính", "expr": "CF(34)" },
+    { "code": "35", "label": "5. Cổ tức, lợi nhuận đã trả cho chủ sở hữu", "expr": "CF(35)" },
+    { "code": "40", "label": "Lưu chuyển tiền thuần từ hoạt động tài chính", "expr": "[31]+[32]+[33]+[34]+[35]", "bold": true },
+    { "code": "50", "label": "Lưu chuyển tiền thuần trong kỳ (50 = 20+30+40)", "expr": "[20]+[30]+[40]", "bold": true },
+    { "code": "60", "label": "Tiền và tương đương tiền đầu kỳ", "expr": "NODK(111,112,1281)" },
+    { "code": "61", "label": "Ảnh hưởng của thay đổi tỷ giá hối đoái quy đổi ngoại tệ", "expr": "0" },
+    { "code": "70", "label": "Tiền và tương đương tiền cuối kỳ (70 = 50+60+61)", "expr": "[50]+[60]+[61]", "bold": true, "total": true },
+    { "code": "_cash", "label": "Số dư tiền trên sổ (111 + 112) cuối kỳ", "expr": "NO(111,112,1281)", "hidden": true }
+  ],
+  "checks": [{ "label": "Tiền cuối kỳ trên B03 = số dư 111 + 112", "left": "70", "right": "_cash" }]
+}

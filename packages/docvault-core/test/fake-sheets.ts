@@ -384,6 +384,17 @@ export function createFakeGoogle() {
       writeRows(s, lastDataRow(s) + 1, 0, req.appendCells.rows, req.appendCells.fields);
       return {};
     }
+    if (req.deleteDimension) {
+      const r = req.deleteDimension.range;
+      const s = sheetById(r.sheetId);
+      if (r.dimension !== 'ROWS') throw Object.assign(new Error('fake-sheets: chỉ xoá dòng'), { status: 400 });
+      s.rows.splice(r.startIndex, (r.endIndex ?? s.rows.length) - r.startIndex);
+      return {};
+    }
+    if (req.deleteSheet) {
+      b.sheets = b.sheets.filter((x) => x.sheetId !== req.deleteSheet.sheetId);
+      return {};
+    }
     if (req.repeatCell) { sheetById(req.repeatCell.range.sheetId).formats++; return {}; }
     if (req.setDataValidation) { sheetById(req.setDataValidation.range.sheetId).validations++; return {}; }
     if (req.addProtectedRange) { sheetById(req.addProtectedRange.protectedRange.range.sheetId).protected++; return {}; }

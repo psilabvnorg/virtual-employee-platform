@@ -1,0 +1,17 @@
+{
+  "id": "B09-DNSN",
+  "title": "BẢN THUYẾT MINH BÁO CÁO TÀI CHÍNH (rút gọn)",
+  "kind": "notes",
+  "columns": [],
+  "rows": [],
+  "checks": [],
+  "sections": [
+    { "title": "I. Đặc điểm hoạt động của doanh nghiệp", "text": "{{tenCongTy}}, mã số thuế {{mst}}, loại hình {{loaiHinh}}. Lĩnh vực: {{linhVuc}}. Vốn điều lệ đăng ký: {{vonDieuLe}} đồng." },
+    { "title": "II. Kỳ kế toán, đơn vị tiền tệ", "text": "Kỳ kế toán năm bắt đầu từ ngày {{namTuNgay}} và kết thúc ngày {{namDenNgay}}. Đơn vị tiền tệ sử dụng trong kế toán: đồng Việt Nam (VND)." },
+    { "title": "III. Chuẩn mực và chế độ kế toán áp dụng", "text": "Doanh nghiệp áp dụng chế độ kế toán doanh nghiệp siêu nhỏ ban hành theo Thông tư 132/2018/TT-BTC." },
+    { "title": "IV. Các chính sách kế toán áp dụng", "text": "Hàng tồn kho ghi nhận theo giá gốc, tính giá xuất kho theo phương pháp bình quân gia quyền cuối tháng, hạch toán theo phương pháp kê khai thường xuyên. TSCĐ ghi nhận theo nguyên giá, khấu hao theo phương pháp đường thẳng theo khung thời gian của Thông tư 45/2013/TT-BTC. Chi phí trả trước phân bổ đều theo số tháng sử dụng. Doanh thu ghi nhận khi xuất hoá đơn. Thuế GTGT theo phương pháp khấu trừ." },
+    { "title": "V. Tình hình tăng, giảm tài sản cố định", "table": "fixed_assets" },
+    { "title": "VI. Vốn chủ sở hữu — {{soCoDong}}", "table": "equity" },
+    { "title": "VII. Thông tin bổ sung", "text": "Báo cáo được lập bởi phần mềm từ chứng từ của doanh nghiệp; cần kế toán kiểm tra trước khi ký và nộp." }
+  ]
+}

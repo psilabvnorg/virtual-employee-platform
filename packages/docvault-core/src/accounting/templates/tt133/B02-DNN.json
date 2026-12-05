@@ -1,0 +1,28 @@
+{
+  "id": "B02-DNN",
+  "title": "BÁO CÁO KẾT QUẢ HOẠT ĐỘNG KINH DOANH",
+  "kind": "income",
+  "columns": [
+    { "id": "current", "label": "Kỳ này" },
+    { "id": "previous", "label": "Kỳ trước" }
+  ],
+  "rows": [
+    { "code": "01", "label": "1. Doanh thu bán hàng và cung cấp dịch vụ", "expr": "PSC(511)" },
+    { "code": "02", "label": "2. Các khoản giảm trừ doanh thu", "expr": "PSN(511)" },
+    { "code": "10", "label": "3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10 = 01 - 02)", "expr": "[01]-[02]", "bold": true },
+    { "code": "11", "label": "4. Giá vốn hàng bán", "expr": "RN(632)" },
+    { "code": "20", "label": "5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (20 = 10 - 11)", "expr": "[10]-[11]", "bold": true },
+    { "code": "21", "label": "6. Doanh thu hoạt động tài chính", "expr": "RC(515)" },
+    { "code": "22", "label": "7. Chi phí tài chính", "expr": "RN(635)" },
+    { "code": "23", "label": "- Trong đó: Chi phí lãi vay", "expr": "RN(635#lai_vay)", "italic": true },
+    { "code": "24", "label": "8. Chi phí quản lý kinh doanh", "expr": "RN(642)" },
+    { "code": "30", "label": "9. Lợi nhuận thuần từ hoạt động kinh doanh (30 = 20 + 21 - 22 - 24)", "expr": "[20]+[21]-[22]-[24]", "bold": true },
+    { "code": "31", "label": "10. Thu nhập khác", "expr": "RC(711)" },
+    { "code": "32", "label": "11. Chi phí khác", "expr": "RN(811)" },
+    { "code": "40", "label": "12. Lợi nhuận khác (40 = 31 - 32)", "expr": "[31]-[32]", "bold": true },
+    { "code": "50", "label": "13. Tổng lợi nhuận kế toán trước thuế (50 = 30 + 40)", "expr": "[30]+[40]", "bold": true },
+    { "code": "51", "label": "14. Chi phí thuế TNDN", "expr": "RN(821)" },
+    { "code": "60", "label": "15. Lợi nhuận sau thuế thu nhập doanh nghiệp (60 = 50 - 51)", "expr": "[50]-[51]", "bold": true, "total": true }
+  ],
+  "checks": []
+}
