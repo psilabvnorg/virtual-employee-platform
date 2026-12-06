@@ -30,7 +30,10 @@ export interface BuildResult {
   through: string;
 }
 
-export function invoiceKey(inv: Pick<Invoice, 'direction' | 'partyTaxCode' | 'series' | 'number'>, ownTaxCode = ''): string {
+export function invoiceKey(inv: Pick<Invoice, 'direction' | 'partyTaxCode' | 'series' | 'number'> & { id?: string }, ownTaxCode = ''): string {
+  // Hoá đơn nhập từ ảnh / PDF có thể chưa có số: không khoá theo số (mọi HĐ trống số sẽ "trùng" nhau) mà theo ID.
+  // Trùng kiểu này được cảnh báo riêng (cùng ngày + tổng + đối tác) ở invoiceWarnings.
+  if (!String(inv.number || '').trim() && inv.id) return [inv.direction, 'id', inv.id].join('|');
   const seller = inv.direction === 'in' ? inv.partyTaxCode : ownTaxCode;
   return [inv.direction, (seller || '').trim().toUpperCase(), (inv.series || '').trim().toUpperCase(), String(inv.number || '').replace(/^0+/, '')].join('|');
 }

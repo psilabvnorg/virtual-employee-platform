@@ -30,9 +30,13 @@ const ROUTES = [
   [/^\/acc\/assets$/, viewAccAssets, 'acc'],
   [/^\/acc\/stock$/, viewAccStock, 'acc'],
   [/^\/acc\/journal$/, viewAccJournal, 'acc'],
+  [/^\/acc\/log$/, viewAccTxLog, 'acc'],
   [/^\/acc\/reports$/, viewAccReports, 'acc'],
   [/^\/acc\/close$/, viewAccClose, 'acc'],
   [/^\/acc\/setup$/, viewAccSetup, 'acc'],
+  [/^\/mfg$/, viewMfg, 'mfg'],
+  [/^\/mfg\/p\/([\w-]+)$/, viewMfgProduct, 'mfg'],
+  [/^\/mfg\/suppliers$/, viewMfgSuppliers, 'mfg'],
 ];
 const PUBLIC_ROUTES = [
   [/^\/login$/, viewLogin],
@@ -48,7 +52,6 @@ const NAV = [
   ['compress', '#/compress', 'Nén PDF / ảnh', 'compress'],
   ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
-  ['acc', '#/acc', 'Kế toán', 'calc'],
   ['inbox', '#/inbox', 'Hợp đồng đến', 'inbox'],
   ['invoices', '#/invoices', 'Hoá đơn', 'receipt'],
   ['signatures', '#/signatures', 'Chữ ký & con dấu', 'pen'],
@@ -75,9 +78,13 @@ const LITE_ROUTES = [
   [/^\/acc\/assets$/, viewAccAssets, 'acc'],
   [/^\/acc\/stock$/, viewAccStock, 'acc'],
   [/^\/acc\/journal$/, viewAccJournal, 'acc'],
+  [/^\/acc\/log$/, viewAccTxLog, 'acc'],
   [/^\/acc\/reports$/, viewAccReports, 'acc'],
   [/^\/acc\/close$/, viewAccClose, 'acc'],
   [/^\/acc\/setup$/, viewAccSetup, 'acc'],
+  [/^\/mfg$/, viewMfg, 'mfg'],
+  [/^\/mfg\/p\/([\w-]+)$/, viewMfgProduct, 'mfg'],
+  [/^\/mfg\/suppliers$/, viewMfgSuppliers, 'mfg'],
   [/^\/contracts(\/.*)?$/, liteSoon('contracts'), 'contracts'],
   [/^\/inbox$/, liteSoon('inbox'), 'inbox'],
   [/^\/invoices$/, liteSoon('invoices'), 'invoices'],
@@ -91,7 +98,6 @@ const LITE_NAV = [
   ['compress', '#/compress', 'Nén PDF / ảnh', 'compress'],
   ['folders', '#/folders', 'Thư mục Drive', 'folder'],
   ['ledger', '#/ledger', 'Thu chi', 'coins'],
-  ['acc', '#/acc', 'Kế toán', 'calc'],
   ['settings', '#/settings', 'Thiết lập', 'settings'],
   ['contracts', '#/contracts', 'Kho hợp đồng', 'folder', 'Sắp có'],
   ['inbox', '#/inbox', 'Hợp đồng đến', 'inbox', 'Sắp có'],
@@ -100,6 +106,22 @@ const LITE_NAV = [
   ['assistant', '#/assistant', 'Trợ lý AI', 'sparkles', 'Sắp có'],
 ];
 
+// Kế toán và Quản lý sản xuất chỉ mở từ platform Quản trị doanh nghiệp (không có trong menu ở đây). Chế độ nhúng (?embed=, core.js):
+//   acc       — chỉ trang Kế toán (+ Thu chi, Thiết lập để kết nối Drive), ẩn sidebar.
+//   mfg       — chỉ Quản lý sản xuất (+ Thiết lập), ẩn sidebar.
+//   contracts — như bản thường, bỏ Thu chi (đã chuyển vào Kế toán).
+// key → [đường dẫn được mở trong chế độ nhúng, trang đầu, hash trên platform]
+const EMBED_APPS = {
+  acc: [/^\/(acc(\/.*)?|ledger(\/.*)?|settings)$/, '#/acc', '#/ke-toan'],
+  mfg: [/^\/(mfg(\/.*)?|settings)$/, '#/mfg', '#/san-xuat'],
+};
+const navItems = () => (HDO.lite ? LITE_NAV : NAV).filter(([key]) => !(HDO.embed === 'contracts' && key === 'ledger'));
+/** Platform chứa bản này (cùng domain, phục vụ tại /online-contract/) → địa chỉ trang tương ứng của platform. */
+function platformUrl(hash) {
+  const at = location.pathname.indexOf('/online-contract/');
+  return at < 0 ? '' : `${location.pathname.slice(0, at)}/${hash}`;
+}
+
 function renderShell(active) {
   const app = $('#app');
   if (!$('.shell', app)) {
@@ -107,7 +129,7 @@ function renderShell(active) {
       <aside class="sidebar">
         <a class="brand" href="#/" style="text-decoration:none">${logo3d()}<span>Hợp Đồng <b>Online</b></span></a>
         <div class="side-scroll">
-          <nav class="nav">${(HDO.lite ? LITE_NAV : NAV).map(([key, href, label, ic, tag]) => `<a data-nav="${key}" href="${href}" class="${tag === 'Sắp có' ? 'soon' : ''}">${icon(ic)}<span>${label}</span>${tag ? `<span class="tag">${tag}</span>` : ''}</a>`).join('')}</nav>
+          <nav class="nav">${navItems().map(([key, href, label, ic, tag]) => `<a data-nav="${key}" href="${href}" class="${tag === 'Sắp có' ? 'soon' : ''}">${icon(ic)}<span>${label}</span>${tag ? `<span class="tag">${tag}</span>` : ''}</a>`).join('')}</nav>
           <div class="side-folders" data-el="side-folders"></div>
         </div>
         <div class="side-foot"><div class="who"></div>${HDO.lite ? '<span class="lite-badge" title="Chạy không cần máy chủ / database">Bản dùng thử</span>' : '<button type="button" data-act="logout">Đăng xuất</button>'}</div>
@@ -192,8 +214,36 @@ async function route() {
     if (pub.view === viewLogin && state.me) return go('#/');
   } else {
     if (!state.me) return go(withQuery('#/login', { next: raw === '/' ? '' : '#' + raw }));
+    const embedApp = EMBED_APPS[HDO.embed];
+    if (embedApp && !embedApp[0].test(path)) return go(embedApp[1]);
+    // Trang chỉ mở từ platform (Kế toán, Quản lý sản xuất) mà không ở chế độ nhúng của nó → chuyển về platform.
+    const only = Object.entries(EMBED_APPS).find(([k, [, home]]) => k !== HDO.embed && (path === home.slice(1) || path.startsWith(home.slice(1) + '/')));
+    if (only) {
+      const [k, [, , platformHash]] = only;
+      const name = k === 'acc' ? 'Kế toán' : 'Quản lý sản xuất';
+      const url = platformUrl(platformHash);
+      if (url) {
+        try {
+          // Đang nằm trong iframe của platform (cùng domain): chỉ đổi hash của platform, không tải lại trang.
+          if (window.top !== window && window.top.location.pathname === url.split('#')[0]) {
+            window.top.location.hash = platformHash;
+            history.replaceState(null, '', '#/');
+            return route();
+          }
+        } catch {}
+        (window.top || window).location.href = url;
+        return;
+      }
+      // Chạy riêng (không nằm trong platform): báo và cho mở bản nhúng ngay tại đây.
+      const root = document.createElement('div');
+      root.innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><h2>${name} mở từ platform</h2>
+        <p>Trang ${name} mở từ platform <b>Quản trị doanh nghiệp</b> (mục “${name}”).</p>
+        <div class="actions"><a class="btn primary" href="?embed=${k}#${esc(raw)}">Mở ${name} tại đây</a><a class="btn" href="#/">Về trang chính</a></div></div>`;
+      if (seq === routeSeq) renderShell('').replaceChildren(root);
+      return;
+    }
     hit = match(HDO.lite ? LITE_ROUTES : ROUTES);
-    if (!hit) return go('#/');
+    if (!hit) return go(embedApp ? embedApp[1] : '#/');
   }
   // Mỗi lần điều hướng dựng trang trong một khung riêng, chỉ gắn vào màn hình nếu người dùng
   // chưa chuyển sang trang khác trong lúc chờ tải dữ liệu.
@@ -225,6 +275,7 @@ async function detectLite() {
 (async function start() {
   HDO.lite = await detectLite();
   document.body.classList.toggle('lite', HDO.lite);
+  if (HDO.embed) document.body.classList.add('embed', `embed-${HDO.embed}`);
   try {
     [state.me, state.config] = await Promise.all([api('GET', '/me'), api('GET', '/config')]);
   } catch {

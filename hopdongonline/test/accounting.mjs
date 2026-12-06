@@ -90,7 +90,7 @@ try {
   const dataRows = (sid, title) => (sheet(sid, title)?.rows || []).slice(1).filter((r) => r && r.some((c) => c && c.v !== undefined && c.v !== ''));
 
   // ---------- 1. tạo sổ ----------
-  await page.goto(`${BASE}/#/acc`);
+  await page.goto(`${BASE}/?embed=acc#/acc`);
   await waitText('Tạo sổ kế toán');
   await page.waitForSelector('[data-el=create] button[type=submit]:not([disabled])');
   await page.type('[data-el=create] input[name=name]', 'Công ty TNHH Mẫu A');
@@ -112,7 +112,7 @@ try {
   assert.match(await viewText(), /Công ty TNHH Mẫu A/);
 
   // ---------- 2. thành viên & góp vốn ----------
-  await page.goto(`${BASE}/#/acc/capital`);
+  await page.goto(`${BASE}/?embed=acc#/acc/capital`);
   await waitText('Chưa có thành viên nào');
   for (const [name, amount] of [['Nguyễn Văn A', '300000000'], ['Trần Thị B', '200000000']]) {
     await click('[data-act=sh]');
@@ -134,8 +134,9 @@ try {
   // ---------- 3. hoá đơn đầu vào từ XML ----------
   const xmlPath = path.join(tmp, 'hd123.xml');
   fs.writeFileSync(xmlPath, XML_IN);
-  await page.goto(`${BASE}/#/acc/in`);
+  await page.goto(`${BASE}/?embed=acc#/acc/in`);
   await waitText('Chưa có hoá đơn đầu vào');
+  await click('.acc-more > summary');
   await click('[data-act=xml]');
   await (await page.waitForSelector('[data-el=drop] input[type=file]')).uploadFile(xmlPath);
   await page.waitForSelector('.acc-review tr[data-i="0"]');
@@ -154,6 +155,7 @@ try {
   assert.equal(dataRows(sid, 'Hoa_don_dong').length, 1);
   assert.equal(dataRows(sid, 'Thanh_toan').length, 1);
   // nhập lại cùng XML → báo đã có, không cho ghi
+  await click('.acc-more > summary');
   await click('[data-act=xml]');
   await (await page.waitForSelector('[data-el=drop] input[type=file]')).uploadFile(xmlPath);
   await page.waitForSelector('.acc-review tr[data-i="0"]');
@@ -162,8 +164,9 @@ try {
   await page.click('.modal .x');
 
   // ---------- 4. hoá đơn đầu ra nhập tay, có dòng hàng ----------
-  await page.goto(`${BASE}/#/acc/out`);
+  await page.goto(`${BASE}/?embed=acc#/acc/out`);
   await waitText('Chưa có hoá đơn đầu ra');
+  await click('.acc-more > summary');
   await click('[data-act=manual]');
   await page.waitForSelector('[data-el=inv]');
   await page.type('[data-el=inv] input[name=series]', '1C26TBB');
@@ -195,7 +198,7 @@ try {
   await waitText('160.000');
 
   // ---------- 5. thu chi khác ----------
-  await page.goto(`${BASE}/#/acc/other`);
+  await page.goto(`${BASE}/?embed=acc#/acc/other`);
   await page.waitForSelector('[data-el=form] select[name=type]');
   await setVal('[data-el=form] select[name=type]', 'phi_ngan_hang');
   await page.type('[data-el=form] input[name=amount]', '22000');
@@ -207,7 +210,7 @@ try {
   assert.match(await viewText(), /Nợ 6422 \/ Có 1121/);
 
   // ---------- 6. TSCĐ ----------
-  await page.goto(`${BASE}/#/acc/assets`);
+  await page.goto(`${BASE}/?embed=acc#/acc/assets`);
   await click('[data-act=add]');
   await page.waitForSelector('[data-el=as]');
   await page.type('[data-el=as] input[name=name]', 'Máy tính văn phòng');
@@ -225,14 +228,14 @@ try {
   await page.click('.modal .x');
 
   // ---------- 7. kho ----------
-  await page.goto(`${BASE}/#/acc/stock?m=20260301`);
+  await page.goto(`${BASE}/?embed=acc#/acc/stock?m=20260301`);
   await waitText('Nhập – xuất – tồn tháng 3/2026');
   const stockText = await viewText();
   assert.match(stockText, /Giấy A4 Double A/);
   assert.match(stockText, /400\.000/, 'giá vốn 4 ram × bình quân 100.000');
 
   // ---------- 8. báo cáo ----------
-  await page.goto(`${BASE}/#/acc/reports?p=q:2026:1`);
+  await page.goto(`${BASE}/?embed=acc#/acc/reports?p=q:2026:1`);
   await waitText('BÁO CÁO TÌNH HÌNH TÀI CHÍNH');
   const bs = await viewText();
   assert.match(bs, /Bản nháp/);
@@ -254,7 +257,7 @@ try {
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'web-acc-reports.png'), fullPage: true });
 
   // ---------- 9. khoá sổ Q1 ----------
-  await page.goto(`${BASE}/#/acc/close?p=q:2026:1`);
+  await page.goto(`${BASE}/?embed=acc#/acc/close?p=q:2026:1`);
   await waitText('Khoá sổ Q1/2026');
   const closeText = await viewText();
   assert.match(closeText, /Trích khấu hao TSCĐ/);
@@ -277,8 +280,10 @@ try {
   assert.equal(Buffer.from(rep.content.slice(0, 2)).toString(), 'PK');
 
   // ---------- 10. kỳ đã khoá: không sửa được chứng từ ----------
-  await page.goto(`${BASE}/#/acc/in`);
+  await page.goto(`${BASE}/?embed=acc#/acc/in`);
   await waitText('🔒');
+  // các toast thành công của những bước trước xếp chồng ở góc phải, có thể che nút xoá
+  await page.$$eval('.toast', (els) => els.forEach((e) => e.remove()));
   await click('tr[data-id] [data-act=del]');
   await toastOk('kỳ đã khoá');
   assert.equal(dataRows(sid, 'Hoa_don_vao').length, 1, 'không xoá được hoá đơn kỳ đã khoá');
@@ -288,11 +293,11 @@ try {
   await page.evaluate(() => {
     ACC.cache = null;
   });
-  await page.goto(`${BASE}/#/acc`);
+  await page.goto(`${BASE}/?embed=acc#/acc`);
   await waitText('Giám đốc — chỉ xem');
   assert.equal(await page.$$eval('.acc-w', (els) => els.filter((e) => e.offsetParent !== null).length), 0, 'không có nút nhập liệu');
   assert.doesNotMatch(await page.$eval('.acc-nav', (n) => n.innerText), /Khoá sổ|Thiết lập/);
-  await page.goto(`${BASE}/#/acc/reports?p=q:2026:1`);
+  await page.goto(`${BASE}/?embed=acc#/acc/reports?p=q:2026:1`);
   await waitText('Đã chốt ngày');
   if (shotsDir) await page.screenshot({ path: path.join(shotsDir, 'web-acc-director.png'), fullPage: true });
 

@@ -18,6 +18,7 @@ export const TAB = {
   journal: 'But_toan',
   opening: 'So_du_dau_ky',
   log: 'Nhat_ky',
+  txlog: 'Nhat_ky_giao_dich',
   items: 'Mat_hang',
   stock: 'Kho_phat_sinh',
 } as const;
@@ -25,7 +26,8 @@ export const TAB = {
 const entry = (e: Omit<JournalEntry, 'auto' | 'lines'> & { lines: JournalLine[] }): JournalEntry => ({ ...e, lines: compactLines(e.lines), auto: true });
 
 export const invoiceParty = (inv: Pick<Invoice, 'partyTaxCode' | 'partyName'>) => (inv.partyTaxCode || inv.partyName || 'Khách lẻ').trim();
-export const invoiceLabel = (inv: Pick<Invoice, 'series' | 'number'>) => `${inv.series ? `${inv.series}-` : ''}${inv.number}`;
+export const invoiceLabel = (inv: Pick<Invoice, 'series' | 'number'>) =>
+  inv.series || inv.number ? `${inv.series ? `${inv.series}-` : ''}${inv.number || '?'}` : '(chưa có số)';
 export const isCashCode = (a: string) => /^11[12]/.test(a);
 
 const cashOr = (a: string | undefined, fallback = '1121') => (a && isCashCode(a) ? a : fallback);

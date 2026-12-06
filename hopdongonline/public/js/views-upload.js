@@ -11,6 +11,264 @@ function fmtSize(bytes) {
 }
 const todayYmd = () => DocVault.toYmd(new Date());
 
+/**
+ * Khối "Trang tài liệu" dùng chung (Lưu tài liệu, Kế toán → Thêm hoá đơn): kéo thả / bấm chọn nhiều ảnh,
+ * dán ảnh bằng Ctrl+V, hoặc 1 file PDF; xem trước, đổi thứ tự, xoay, xoá trang; ghép ảnh thành 1 PDF.
+ * onChange(reason): 'add' | 'edit' | 'clear' — sau mỗi lần trang thay đổi.
+ */
+let docPagesSeq = 0;
+function docPagesPicker(container, { onChange = () => {} } = {}) {
+  const C = DocVault;
+  const uid = `pk${++docPagesSeq}`;
+  const pk = { items: [], picked: null }; // items: { id, file, url, rotate } · picked: File PDF có sẵn
+  let nextId = 1;
+  let dragId = null;
+  container.innerHTML = `
+    <label class="dropzone" data-pk="drop">
+      <input type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
+      <div class="dz-stack"><i></i><i></i><i></i></div>
+      <b>Kéo thả ảnh hoặc một file PDF vào đây, hoặc bấm để chọn</b>
+      <span class="muted small">Chọn nhiều ảnh cùng lúc (JPG, PNG, WebP), <b>dán ảnh bằng Ctrl+V</b>, hoặc chọn một file PDF có sẵn.</span>
+    </label>
+    <div class="scan-bar hidden" data-pk="bar">
+      <label class="small muted" for="${uid}-sort">Sắp xếp</label>
+      <select id="${uid}-sort" data-pk="sort">
+        <option value="">Chọn cách sắp xếp…</option>
+        <option value="name">Tên tệp A → Z</option>
+        <option value="name-desc">Tên tệp Z → A</option>
+        <option value="time">Thời gian: cũ → mới</option>
+        <option value="time-desc">Thời gian: mới → cũ</option>
+        <option value="reverse">Đảo ngược thứ tự hiện tại</option>
+      </select>
+      <span class="muted small">Hoặc kéo thả từng ảnh để đổi chỗ.</span>
+    </div>
+    <div class="thumbs" data-pk="thumbs"></div>
+    <div data-pk="picked"></div>`;
+  const el = (name) => $(`[data-pk=${name}]`, container);
+  const thumbs = el('thumbs');
+  const fileInput = $('input[type=file]', container);
+
+  const render = () => {
+    thumbs.innerHTML = pk.items
+      .map(
+        (it, i) => `<div class="thumb-card" draggable="true" data-id="${it.id}">
+          <span class="no">${i + 1}</span>
+          <div class="pic"><img alt="${esc(it.file.name)}" src="${it.url}" style="rotate:${it.rotate}deg"></div>
+          <div class="nm" title="${esc(it.file.name)}">${esc(it.file.name)}</div>
+          <div class="tools">
+            <button type="button" data-do="left" title="Đưa lên trước" ${i === 0 ? 'disabled' : ''}>←</button>
+            <button type="button" data-do="rotate" title="Xoay 90°">⟳</button>
+            <button type="button" data-do="remove" title="Bỏ trang này">✕</button>
+            <button type="button" data-do="right" title="Đưa ra sau" ${i === pk.items.length - 1 ? 'disabled' : ''}>→</button>
+          </div></div>`
+      )
+      .join('');
+    el('picked').innerHTML = pk.picked
+      ? `<div class="pdf-done"><div class="pdf-ico">PDF</div><div><b>${esc(pk.picked.name)}</b><div class="muted small">${fmtSize(pk.picked.size)} · dùng nguyên file PDF này</div></div>
+         <button class="btn sm" type="button" data-pk="unpick" style="margin-left:auto">Bỏ chọn</button></div>`
+      : '';
+    const unpick = el('unpick');
+    if (unpick) unpick.onclick = () => { pk.picked = null; changed('edit'); };
+    el('bar').classList.toggle('hidden', pk.items.length < 2);
+  };
+  const changed = (reason) => {
+    render();
+    onChange(reason);
+  };
+
+  const addFiles = (fileList) => {
+    const files = [...fileList];
+    const pdf = files.find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+    if (pdf) {
+      if (pdf.size > MAX_UPLOAD * 4) return toast('File PDF quá lớn.', 'error');
+      pk.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
+      pk.picked = pdf;
+      if (files.length > 1) toast('Chỉ dùng file PDF; các ảnh chọn cùng lúc được bỏ qua.');
+    } else {
+      const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name));
+      if (!imgs.length) return toast('Hãy chọn tệp ảnh hoặc PDF.', 'error');
+      // Xếp theo tên có số (IMG_2 trước IMG_10) để đúng thứ tự chụp.
+      imgs.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+      pk.picked = null;
+      for (const file of imgs) pk.items.push({ id: nextId++, file, url: URL.createObjectURL(file), rotate: 0 });
+    }
+    changed('add');
+  };
+
+  // Dán ảnh từ clipboard (Ctrl+V). Chỉ xử lý khi clipboard có ảnh, nên dán chữ vào ô nhập vẫn bình thường.
+  const onPaste = (e) => {
+    if (!container.isConnected) return document.removeEventListener('paste', onPaste);
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    const stamp = new Date().toLocaleTimeString('vi-VN', { hour12: false }).replace(/:/g, '-');
+    addFiles(files.map((f, i) => new File([f], `Ảnh dán ${stamp}${files.length > 1 ? ` (${i + 1})` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type, lastModified: Date.now() })));
+    toast(`Đã dán ${files.length} ảnh.`, 'ok');
+  };
+  document.addEventListener('paste', onPaste);
+
+  fileInput.onchange = () => {
+    addFiles(fileInput.files);
+    fileInput.value = '';
+  };
+  const drop = el('drop');
+  for (const type of ['dragenter', 'dragover'])
+    drop.addEventListener(type, (e) => {
+      if (dragId !== null) return;
+      e.preventDefault();
+      drop.classList.add('over');
+    });
+  for (const type of ['dragleave', 'drop']) drop.addEventListener(type, () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+
+  el('sort').onchange = (e) => {
+    const mode = e.target.value;
+    if (!mode) return;
+    const byName = (a, b) => a.file.name.localeCompare(b.file.name, 'vi', { numeric: true });
+    const byTime = (a, b) => a.file.lastModified - b.file.lastModified || byName(a, b);
+    if (mode === 'reverse') pk.items.reverse();
+    else if (mode === 'name') pk.items.sort(byName);
+    else if (mode === 'name-desc') pk.items.sort((a, b) => byName(b, a));
+    else if (mode === 'time') pk.items.sort(byTime);
+    else pk.items.sort((a, b) => byTime(b, a));
+    e.target.value = '';
+    changed('edit');
+  };
+
+  thumbs.onclick = (e) => {
+    const b = e.target.closest('[data-do]');
+    if (!b) return;
+    const i = pk.items.findIndex((it) => String(it.id) === b.closest('.thumb-card').dataset.id);
+    const act = b.dataset.do;
+    if (act === 'rotate') pk.items[i].rotate = (pk.items[i].rotate + 90) % 360;
+    else if (act === 'remove') URL.revokeObjectURL(pk.items.splice(i, 1)[0].url);
+    else {
+      const j = act === 'left' ? i - 1 : i + 1;
+      [pk.items[i], pk.items[j]] = [pk.items[j], pk.items[i]];
+    }
+    changed('edit');
+  };
+  // Kéo thả để đổi thứ tự.
+  thumbs.addEventListener('dragstart', (e) => {
+    const card = e.target.closest('.thumb-card');
+    if (!card) return;
+    dragId = card.dataset.id;
+    e.dataTransfer.effectAllowed = 'move';
+    card.classList.add('dragging');
+  });
+  thumbs.addEventListener('dragover', (e) => dragId !== null && e.preventDefault());
+  thumbs.addEventListener('drop', (e) => {
+    const target = e.target.closest('.thumb-card');
+    if (dragId === null || !target || target.dataset.id === dragId) return;
+    e.preventDefault();
+    const from = pk.items.findIndex((it) => String(it.id) === dragId);
+    const [moved] = pk.items.splice(from, 1);
+    const rect = target.getBoundingClientRect();
+    const to = pk.items.findIndex((it) => String(it.id) === target.dataset.id);
+    pk.items.splice(to + (e.clientX > rect.left + rect.width / 2 ? 1 : 0), 0, moved);
+    changed('edit');
+  });
+  thumbs.addEventListener('dragend', () => {
+    dragId = null;
+    $$('.dragging', thumbs).forEach((c) => c.classList.remove('dragging'));
+  });
+
+  Object.assign(pk, {
+    addFiles,
+    hasContent: () => pk.items.length > 0 || !!pk.picked,
+    /** Số trang (PDF có sẵn tính 1 cho tới khi ghép). */
+    get count() {
+      return pk.picked ? 1 : pk.items.length;
+    },
+    /** Khoá đổi khi trang đổi — để biết lúc nào phải ghép lại PDF. */
+    key: () => JSON.stringify([pk.items.map((it) => [it.id, it.rotate]), pk.picked && pk.picked.name]),
+    clear() {
+      pk.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
+      pk.picked = null;
+      changed('clear');
+    },
+    /** Ghép thành 1 PDF: { blob, pages }. */
+    async toPdf({ pageSize = 'a4', quality = 'balanced', onProgress } = {}) {
+      if (pk.picked) return { blob: pk.picked, pages: C.countPdfPages(new Uint8Array(await pk.picked.arrayBuffer())) || 1 };
+      const blob = await C.imagesToPdf(
+        pk.items.map((it) => ({ blob: it.file, rotate: it.rotate, name: it.file.name })),
+        { pageSize, quality, onProgress }
+      );
+      return { blob, pages: pk.items.length };
+    },
+  });
+  render();
+  return pk;
+}
+
+/**
+ * Chọn tag (type) của tài liệu — dùng chung: Lưu tài liệu, Kế toán → Thêm hoá đơn.
+ * Tag tự thêm lưu vào _docvault_config.json trên Drive (dùng chung app Doc Vault) khi đã kết nối Drive.
+ * Không dùng <form> để nhúng được trong form khác. Trả về { value, set(v), setCategory(c) }.
+ */
+function docTagPicker(box, { category = 'hop_dong_va_hoa_don', value = '', connected = false, onChange = () => {} } = {}) {
+  const C = DocVault;
+  let cat = category;
+  let cur = value;
+  box.innerHTML = `<div class="dv-chips" data-tp="tags"></div>
+    <div class="dv-addtag"><input type="text" maxlength="60" placeholder="Thêm tag mới…" aria-label="Thêm tag mới"><button class="btn sm" type="button">＋ Thêm</button></div>`;
+  const chips = $('[data-tp=tags]', box);
+  const input = $('.dv-addtag input', box);
+  const addBtn = $('.dv-addtag button', box);
+  const render = () => {
+    const tags = dvTags(cat);
+    const extra = cur && !tags.some((t) => t.id === cur) ? [{ id: cur, label: { vi: cur } }] : [];
+    chips.innerHTML = [...tags, ...extra]
+      .map((t) => `<button type="button" class="dv-chip ${t.id === cur ? 'on' : ''}" data-tag="${esc(t.id)}" aria-pressed="${t.id === cur}">${esc(t.label.vi)}</button>`)
+      .join('');
+  };
+  const set = (v) => {
+    cur = v || '';
+    render();
+    onChange(cur);
+  };
+  chips.onclick = (e) => {
+    const b = e.target.closest('[data-tag]');
+    if (b) set(cur === b.dataset.tag ? '' : b.dataset.tag);
+  };
+  const add = () => {
+    const label = input.value.trim();
+    if (!label) return;
+    busy(addBtn, async () => {
+      if (connected) {
+        const { drive: d, rootId } = await dvDrive();
+        const r = await C.addTag(d, rootId, cat, label);
+        dv.config = r.config;
+        set(r.tag.id);
+        toast(`Đã thêm tag “${label}” (dùng chung với app Doc Vault).`, 'ok');
+      } else set(C.slugify(label));
+      input.value = '';
+    });
+  };
+  addBtn.onclick = add;
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      add();
+    }
+  });
+  render();
+  return {
+    get value() {
+      return cur;
+    },
+    set,
+    /** Đổi loại tài liệu: tag khác nhau theo loại nên bỏ tag đang chọn. */
+    setCategory(c) {
+      cat = c;
+      set('');
+    },
+  };
+}
+
 async function viewUpload(root, params, query) {
   const C = DocVault;
   const drive = await api('GET', '/gdrive').catch(() => null);
@@ -24,12 +282,8 @@ async function viewUpload(root, params, query) {
     name: query.name || '',
     date: C.isValidYmd(query.date) ? query.date : null, // null: dùng ngày gợi ý
     suggested: { date: todayYmd(), source: 'upload' },
-    items: [], // { id, file, url, rotate }
-    picked: null, // File PDF có sẵn
     built: null, // { file, url, pages, key }
   };
-  let nextId = 1;
-  let dragId = null;
   let ocrRunning = false;
 
   root.innerHTML = `
@@ -51,26 +305,7 @@ async function viewUpload(root, params, query) {
       </div>
       <div class="up-col">
         <section class="card up-step" data-step="2"><h2 class="step-h"><span class="n">2</span>Trang tài liệu</h2>
-          <label class="dropzone" data-el="drop">
-            <input type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
-            <div class="dz-stack"><i></i><i></i><i></i></div>
-            <b>Kéo thả ảnh hoặc một file PDF vào đây, hoặc bấm để chọn</b>
-            <span class="muted small">Chọn nhiều ảnh cùng lúc (JPG, PNG, WebP), <b>dán ảnh bằng Ctrl+V</b>, hoặc chọn một file PDF có sẵn.</span>
-          </label>
-          <div class="scan-bar hidden" data-el="bar">
-            <label class="small muted" for="up-sort">Sắp xếp</label>
-            <select id="up-sort" data-el="sort">
-              <option value="">Chọn cách sắp xếp…</option>
-              <option value="name">Tên tệp A → Z</option>
-              <option value="name-desc">Tên tệp Z → A</option>
-              <option value="time">Thời gian: cũ → mới</option>
-              <option value="time-desc">Thời gian: mới → cũ</option>
-              <option value="reverse">Đảo ngược thứ tự hiện tại</option>
-            </select>
-            <span class="muted small">Hoặc kéo thả từng ảnh để đổi chỗ.</span>
-          </div>
-          <div class="thumbs" data-el="thumbs"></div>
-          <div data-el="picked"></div>
+          <div data-el="pages"></div>
           <button class="btn block step-next" type="button" data-next="3" disabled>Tiếp: gắn tag &amp; tải lên →</button>
         </section>
         <div class="card hidden" data-el="ocr"></div>
@@ -78,8 +313,7 @@ async function viewUpload(root, params, query) {
       <div class="up-col">
         <section class="card up-step" data-step="3"><h2 class="step-h"><span class="n">3</span>Gắn tag &amp; tải lên <span class="muted small" style="font-weight:400">— tag tuỳ chọn</span></h2>
           <div class="small muted" style="margin-bottom:6px">Loại (type)</div>
-          <div class="dv-chips" data-el="tags"></div>
-          <form class="dv-addtag" data-el="addtag"><input type="text" maxlength="60" placeholder="Thêm tag mới…" aria-label="Thêm tag mới"><button class="btn sm" type="submit">＋ Thêm</button></form>
+          <div data-el="tagpick"></div>
           <label class="f"><span>Tên gợi nhớ</span><input type="text" data-el="name" maxlength="80" placeholder="vd. buffet sen, mec trang 30B50112"></label>
           <label class="f"><span>Ngày</span><input type="date" data-el="date"><span class="small muted" data-el="date-hint"></span></label>
           <div class="dv-preview">
@@ -118,8 +352,6 @@ async function viewUpload(root, params, query) {
 
   const el = (name) => $(`[data-el=${name}]`, root);
   const btn = (name) => $(`[data-act=${name}]`, root);
-  const thumbs = el('thumbs');
-  const fileInput = $('input[type=file]', root);
 
   const meta = (skip = false) => ({
     category: st.category,
@@ -128,7 +360,8 @@ async function viewUpload(root, params, query) {
     name: skip ? '' : st.name,
     date: st.date || st.suggested.date,
   });
-  const hasContent = () => st.items.length > 0 || !!st.picked;
+  let pk; // docPagesPicker — tạo ở bước 2
+  const hasContent = () => pk.hasContent();
 
   // ---------- bước đang làm: sáng; bước sau: mờ; bước trước: ✓. Bấm / focus vào bước nào thì bước đó sáng. ----------
   const steps = [...root.querySelectorAll('.up-step')];
@@ -177,10 +410,10 @@ async function viewUpload(root, params, query) {
   el('cats').onclick = (e) => {
     const b = e.target.closest('[data-cat]');
     if (!b) return;
-    if (st.category !== b.dataset.cat) st.type = ''; // tag khác nhau theo category
+    const changed = st.category !== b.dataset.cat;
     st.category = b.dataset.cat;
     renderCats();
-    renderTags();
+    if (changed) tags.setCategory(st.category); // tag khác nhau theo category
     renderPreview();
     if (!C.getCategory(st.category).hasDocType) setTimeout(() => setStep(2), 150); // không có loại giấy tờ → xong bước 1
   };
@@ -194,40 +427,15 @@ async function viewUpload(root, params, query) {
   };
 
   // ---------- 3. tag ----------
-  const renderTags = () => {
-    const tags = dvTags(st.category);
-    const extra = st.type && !tags.some((t) => t.id === st.type) ? [{ id: st.type, label: { vi: st.type } }] : [];
-    el('tags').innerHTML = [...tags, ...extra]
-      .map((t) => `<button type="button" class="dv-chip ${t.id === st.type ? 'on' : ''}" data-tag="${esc(t.id)}" aria-pressed="${t.id === st.type}">${esc(t.label.vi)}</button>`)
-      .join('');
-  };
-  el('tags').onclick = (e) => {
-    const b = e.target.closest('[data-tag]');
-    if (!b) return;
-    st.type = st.type === b.dataset.tag ? '' : b.dataset.tag;
-    renderTags();
-    renderPreview();
-  };
-  el('addtag').onsubmit = (e) => {
-    e.preventDefault();
-    const input = $('input', e.target);
-    const label = input.value.trim();
-    if (!label) return;
-    busy($('button', e.target), async () => {
-      if (connected) {
-        const { drive: d, rootId } = await dvDrive();
-        const r = await C.addTag(d, rootId, st.category, label);
-        dv.config = r.config;
-        st.type = r.tag.id;
-        toast(`Đã thêm tag “${label}” (dùng chung với app Doc Vault).`, 'ok');
-      } else {
-        st.type = C.slugify(label);
-      }
-      input.value = '';
-      renderTags();
+  const tags = docTagPicker(el('tagpick'), {
+    category: st.category,
+    value: st.type,
+    connected,
+    onChange: (v) => {
+      st.type = v;
       renderPreview();
-    });
-  };
+    },
+  });
   el('name').value = st.name;
   el('name').oninput = (e) => {
     st.name = e.target.value;
@@ -249,165 +457,40 @@ async function viewUpload(root, params, query) {
 
   // ---------- 2. trang ----------
   const renderPages = () => {
-    thumbs.innerHTML = st.items
-      .map(
-        (it, i) => `<div class="thumb-card" draggable="true" data-id="${it.id}">
-          <span class="no">${i + 1}</span>
-          <div class="pic"><img alt="${esc(it.file.name)}" src="${it.url}" style="rotate:${it.rotate}deg"></div>
-          <div class="nm" title="${esc(it.file.name)}">${esc(it.file.name)}</div>
-          <div class="tools">
-            <button type="button" data-do="left" title="Đưa lên trước" ${i === 0 ? 'disabled' : ''}>←</button>
-            <button type="button" data-do="rotate" title="Xoay 90°">⟳</button>
-            <button type="button" data-do="remove" title="Bỏ trang này">✕</button>
-            <button type="button" data-do="right" title="Đưa ra sau" ${i === st.items.length - 1 ? 'disabled' : ''}>→</button>
-          </div></div>`
-      )
-      .join('');
-    el('picked').innerHTML = st.picked
-      ? `<div class="pdf-done"><div class="pdf-ico">PDF</div><div><b>${esc(st.picked.name)}</b><div class="muted small">${fmtSize(st.picked.size)} · dùng nguyên file PDF này</div></div>
-         <button class="btn sm" type="button" data-act="unpick" style="margin-left:auto">Bỏ chọn</button></div>`
-      : '';
-    const unpick = btn('unpick');
-    if (unpick) unpick.onclick = () => { st.picked = null; dropBuilt(); renderPages(); };
-    el('bar').classList.toggle('hidden', st.items.length < 2);
     const any = hasContent();
     for (const a of ['upload', 'skip', 'download', 'to-contract', 'to-invoice']) btn(a).disabled = !any;
-    btn('ocr').disabled = !st.items.length || ocrRunning;
+    btn('ocr').disabled = !pk.items.length || ocrRunning;
     btn('upload').disabled = !any || !connected;
     btn('skip').disabled = !any || !connected;
     btn('clear').classList.toggle('hidden', !any);
     $('[data-next="3"]', root).disabled = !any;
-    el('count').textContent = st.picked
-      ? `1 file PDF · ${fmtSize(st.picked.size)}`
-      : st.items.length
-        ? `${st.items.length} trang · ${fmtSize(st.items.reduce((a, it) => a + it.file.size, 0))}`
+    el('count').textContent = pk.picked
+      ? `1 file PDF · ${fmtSize(pk.picked.size)}`
+      : pk.items.length
+        ? `${pk.items.length} trang · ${fmtSize(pk.items.reduce((a, it) => a + it.file.size, 0))}`
         : 'Chưa có trang nào';
   };
 
   const suggestDate = async () => {
-    const first = st.items[0];
+    const first = pk.items[0];
     const exif = first ? await C.readExifDateFromBlob(first.file) : null;
     st.suggested = exif ? { date: exif, source: 'exif' } : { date: todayYmd(), source: 'upload' };
     renderPreview();
   };
 
-  const addFiles = (fileList) => {
-    const files = [...fileList];
-    const pdf = files.find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-    if (pdf) {
-      if (pdf.size > MAX_UPLOAD * 4) return toast('File PDF quá lớn.', 'error');
-      st.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
-      st.picked = pdf;
-      if (files.length > 1) toast('Chỉ dùng file PDF; các ảnh chọn cùng lúc được bỏ qua.');
-    } else {
-      const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name));
-      if (!imgs.length) return toast('Hãy chọn tệp ảnh hoặc PDF.', 'error');
-      // Xếp theo tên có số (IMG_2 trước IMG_10) để đúng thứ tự chụp.
-      imgs.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
-      st.picked = null;
-      for (const file of imgs) st.items.push({ id: nextId++, file, url: URL.createObjectURL(file), rotate: 0 });
-    }
-    dropBuilt();
-    el('result').classList.add('hidden');
-    renderPages();
-    suggestDate();
-    setTimeout(() => setStep(3), 150);
-  };
-
-  // Dán ảnh từ clipboard (Ctrl+V). Chỉ xử lý khi clipboard có ảnh, nên dán chữ vào ô nhập vẫn bình thường.
-  const onPaste = (e) => {
-    if (!root.isConnected) return document.removeEventListener('paste', onPaste);
-    const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter((f) => f.type.startsWith('image/'));
-    if (!files.length) return;
-    e.preventDefault();
-    const stamp = new Date().toLocaleTimeString('vi-VN', { hour12: false }).replace(/:/g, '-');
-    addFiles(files.map((f, i) => new File([f], `Ảnh dán ${stamp}${files.length > 1 ? ` (${i + 1})` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type, lastModified: Date.now() })));
-    toast(`Đã dán ${files.length} ảnh.`, 'ok');
-  };
-  document.addEventListener('paste', onPaste);
-
-  fileInput.onchange = () => {
-    addFiles(fileInput.files);
-    fileInput.value = '';
-  };
-  const drop = el('drop');
-  for (const type of ['dragenter', 'dragover'])
-    drop.addEventListener(type, (e) => {
-      if (dragId !== null) return;
-      e.preventDefault();
-      drop.classList.add('over');
-    });
-  for (const type of ['dragleave', 'drop']) drop.addEventListener(type, () => drop.classList.remove('over'));
-  drop.addEventListener('drop', (e) => {
-    e.preventDefault();
-    if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
-  });
-
-  el('sort').onchange = (e) => {
-    const mode = e.target.value;
-    if (!mode) return;
-    const byName = (a, b) => a.file.name.localeCompare(b.file.name, 'vi', { numeric: true });
-    const byTime = (a, b) => a.file.lastModified - b.file.lastModified || byName(a, b);
-    if (mode === 'reverse') st.items.reverse();
-    else if (mode === 'name') st.items.sort(byName);
-    else if (mode === 'name-desc') st.items.sort((a, b) => byName(b, a));
-    else if (mode === 'time') st.items.sort(byTime);
-    else st.items.sort((a, b) => byTime(b, a));
-    e.target.value = '';
-    dropBuilt();
-    renderPages();
-    suggestDate();
-  };
-
-  thumbs.onclick = (e) => {
-    const b = e.target.closest('[data-do]');
-    if (!b) return;
-    const i = st.items.findIndex((it) => String(it.id) === b.closest('.thumb-card').dataset.id);
-    const act = b.dataset.do;
-    if (act === 'rotate') st.items[i].rotate = (st.items[i].rotate + 90) % 360;
-    else if (act === 'remove') URL.revokeObjectURL(st.items.splice(i, 1)[0].url);
-    else {
-      const j = act === 'left' ? i - 1 : i + 1;
-      [st.items[i], st.items[j]] = [st.items[j], st.items[i]];
-    }
-    dropBuilt();
-    renderPages();
-    if (i === 0 || act !== 'rotate') suggestDate();
-  };
-  // Kéo thả để đổi thứ tự.
-  thumbs.addEventListener('dragstart', (e) => {
-    const card = e.target.closest('.thumb-card');
-    if (!card) return;
-    dragId = card.dataset.id;
-    e.dataTransfer.effectAllowed = 'move';
-    card.classList.add('dragging');
-  });
-  thumbs.addEventListener('dragover', (e) => dragId !== null && e.preventDefault());
-  thumbs.addEventListener('drop', (e) => {
-    const target = e.target.closest('.thumb-card');
-    if (dragId === null || !target || target.dataset.id === dragId) return;
-    e.preventDefault();
-    const from = st.items.findIndex((it) => String(it.id) === dragId);
-    const [moved] = st.items.splice(from, 1);
-    const rect = target.getBoundingClientRect();
-    const to = st.items.findIndex((it) => String(it.id) === target.dataset.id);
-    st.items.splice(to + (e.clientX > rect.left + rect.width / 2 ? 1 : 0), 0, moved);
-    dropBuilt();
-    renderPages();
-    suggestDate();
-  });
-  thumbs.addEventListener('dragend', () => {
-    dragId = null;
-    $$('.dragging', thumbs).forEach((c) => c.classList.remove('dragging'));
+  pk = docPagesPicker(el('pages'), {
+    onChange: (reason) => {
+      dropBuilt();
+      if (reason === 'add') el('result').classList.add('hidden');
+      renderPages();
+      suggestDate();
+      if (reason === 'add') setTimeout(() => setStep(3), 150);
+    },
   });
 
   btn('clear').onclick = () => {
     if (!confirm('Bỏ toàn bộ trang đã chọn?')) return;
-    st.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
-    st.picked = null;
-    dropBuilt();
-    renderPages();
-    suggestDate();
+    pk.clear();
   };
 
   // ---------- ghép PDF ----------
@@ -415,27 +498,16 @@ async function viewUpload(root, params, query) {
   const buildPdf = async (button) => {
     const m = meta();
     const fileName = C.buildFileName(m);
-    const key = JSON.stringify([st.items.map((it) => [it.id, it.rotate]), st.picked && st.picked.name, el('size').value, el('quality').value]);
+    const key = JSON.stringify([pk.key(), el('size').value, el('quality').value]);
     if (!st.built || st.built.key !== key) {
       dropBuilt();
-      let blob;
-      let pages;
-      if (st.picked) {
-        blob = st.picked;
-        pages = C.countPdfPages(new Uint8Array(await st.picked.arrayBuffer())) || 1;
-      } else {
-        const label = button ? button.textContent : '';
-        blob = await C.imagesToPdf(
-          st.items.map((it) => ({ blob: it.file, rotate: it.rotate, name: it.file.name })),
-          {
-            pageSize: el('size').value,
-            quality: el('quality').value,
-            onProgress: (i, n) => button && (button.textContent = `Đang ghép trang ${i}/${n}…`),
-          }
-        );
-        if (button) button.textContent = label;
-        pages = st.items.length;
-      }
+      const label = button ? button.textContent : '';
+      const { blob, pages } = await pk.toPdf({
+        pageSize: el('size').value,
+        quality: el('quality').value,
+        onProgress: (i, n) => button && (button.textContent = `Đang ghép trang ${i}/${n}…`),
+      });
+      if (button) button.textContent = label;
       st.built = { blob, pages, key, url: URL.createObjectURL(blob) };
     }
     return { file: new File([st.built.blob], fileName, { type: 'application/pdf' }), pages: st.built.pages, meta: m };
@@ -474,17 +546,13 @@ async function viewUpload(root, params, query) {
       </div>`;
     // Giữ name + type để hoá đơn và hợp đồng của cùng một khoản chi có tên khớp nhau.
     const next = (docType) => {
-      st.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
-      st.picked = null;
-      dropBuilt();
       if (docType) st.docType = docType;
       st.date = null;
       box.classList.add('hidden');
+      pk.clear();
       renderCats();
-      renderPages();
-      suggestDate();
       setStep(2);
-      el('drop').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      $('[data-pk=drop]', root).scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     const on = (name, fn) => {
       const b = $(`[data-act=${name}]`, box);
@@ -493,10 +561,9 @@ async function viewUpload(root, params, query) {
     on('same-invoice', () => next('hoa_don'));
     on('same-other', () => next(null));
     on('new', () => {
-      st.type = '';
       st.name = '';
       el('name').value = '';
-      renderTags();
+      tags.set('');
       next(null);
       setStep(1);
     });
@@ -562,11 +629,11 @@ async function viewUpload(root, params, query) {
   btn('ocr').onclick = async () => {
     const ocrBtn = btn('ocr');
     if (!state.me.aiEnabled) return toast('OCR cần API key Claude. Hãy nhập key ở trang Thiết lập.', 'error');
-    if (st.items.length > 10 && !confirm(`Nhận dạng ${st.items.length} trang sẽ gọi AI ${st.items.length} lần, tính phí vào API key của bạn. Tiếp tục?`)) return;
+    if (pk.items.length > 10 && !confirm(`Nhận dạng ${pk.items.length} trang sẽ gọi AI ${pk.items.length} lần, tính phí vào API key của bạn. Tiếp tục?`)) return;
     ocrRunning = true;
     ocrBtn.disabled = true;
     const label = ocrBtn.innerHTML;
-    const queue = st.items.map((it, index) => ({ it, index }));
+    const queue = pk.items.map((it, index) => ({ it, index }));
     const total = queue.length;
     const texts = [];
     const failed = [];
@@ -601,7 +668,6 @@ async function viewUpload(root, params, query) {
   };
 
   renderCats();
-  renderTags();
   renderPages();
   renderPreview();
   setStep(query.category || query.docType ? 2 : 1);

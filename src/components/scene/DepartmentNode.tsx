@@ -2,22 +2,22 @@ import { useRef, useState } from "react";
 import { Edges, Html } from "@react-three/drei";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import type { Department } from "../../types";
-import { useAppStore } from "../../store/useAppStore";
 
-type Props = { dept: Department };
+// Một node (toà nhà) trên lớp PSI. Dùng chung cho module (PSILayer) — không phụ thuộc store.
+type Props = {
+  dept: { id: string; name: string; position: [number, number, number] };
+  /** Id quyết định hình dáng (vd. "finance" cho Kế toán). Mặc định = dept.id. */
+  shape?: string;
+  selected: boolean;
+  /** Nhãn phụ dưới tên (vd. "Sắp có"). */
+  badge?: string;
+  onSelect: () => void;
+  onHover: (on: boolean) => void;
+};
 
-export default function DepartmentNode({ dept }: Props) {
+export default function DepartmentNode({ dept, shape, selected, badge, onSelect, onHover }: Props) {
   const group = useRef<THREE.Group>(null);
   const [hovered, setHovered] = useState(false);
-
-  const {
-    selectedDepartmentId,
-    setDepartmentSelection,
-    setHoveredDepartment,
-  } = useAppStore();
-
-  const selected = selectedDepartmentId === dept.id;
   const accent = selected || hovered;
 
   useFrame((_, dt) => {
@@ -33,25 +33,29 @@ export default function DepartmentNode({ dept }: Props) {
   const onOver = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     setHovered(true);
-    setHoveredDepartment(dept.id);
+    onHover(true);
     document.body.style.cursor = "pointer";
   };
   const onOut = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     setHovered(false);
-    setHoveredDepartment(null);
+    onHover(false);
     document.body.style.cursor = "";
   };
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    setDepartmentSelection(dept.id);
+    // Mở app làm sơ đồ ẩn đi → pointerout không tới: trả con trỏ / hover ngay.
+    setHovered(false);
+    onHover(false);
+    document.body.style.cursor = "";
+    onSelect();
   };
 
   const edge = accent ? "#00d97e" : "#111111";
   const fill = accent ? "#e9fbf2" : "#ffffff";
 
   // Different building "silhouettes" by hashing id length so departments look varied.
-  const variant = dept.id.length % 3;
+  const variant = shape === "factory" ? 3 : (shape ?? dept.id).length % 3;
 
   return (
     <group
@@ -98,6 +102,24 @@ export default function DepartmentNode({ dept }: Props) {
         </mesh>
       )}
 
+      {variant === 3 && (
+        <>
+          {/* nhà xưởng: mái răng cưa + ống khói */}
+          {[-0.2, 0.05, 0.3].map((x) => (
+            <mesh key={x} position={[x - 0.05, 0.6, 0]} rotation={[0, 0, Math.PI / 4]}>
+              <boxGeometry args={[0.14, 0.14, 0.6]} />
+              <meshStandardMaterial color={fill} />
+              <Edges color={edge} />
+            </mesh>
+          ))}
+          <mesh position={[-0.25, 0.85, -0.18]}>
+            <cylinderGeometry args={[0.06, 0.07, 0.7, 8]} />
+            <meshStandardMaterial color={fill} />
+            <Edges color={edge} />
+          </mesh>
+        </>
+      )}
+
       {/* selection halo on plate */}
       {selected && (
         <mesh position={[0, -0.21, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -121,6 +143,7 @@ export default function DepartmentNode({ dept }: Props) {
           }`}
         >
           {dept.name}
+          {badge && <span className="ml-1 opacity-60">· {badge}</span>}
         </div>
       </Html>
     </group>

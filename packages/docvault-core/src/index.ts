@@ -7,4 +7,6 @@ export * from './search.ts';
 export * from './ledger/index.ts';
 export * from './compress.ts';
 export * from './xlsx.ts';
+export * from './xlsx-read.ts';
+export * from './local/index.ts';
 export * from './accounting/index.ts';

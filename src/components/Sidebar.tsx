@@ -1,138 +1,107 @@
 import { useState } from "react";
-import {
-  Activity,
-  AppWindow,
-  Bot,
-  Building2,
-  ChevronRight,
-  ExternalLink,
-  Plug,
-  Settings,
-  UserCircle,
-  type LucideIcon,
-} from "lucide-react";
-import { MENU } from "../data/menu";
+import { BookOpen, Calculator, Factory, FileSignature, Megaphone, type LucideIcon } from "lucide-react";
+import { visibleModules } from "../data/modules";
 import { useAppStore } from "../store/useAppStore";
 
-const ICONS: Record<string, LucideIcon> = {
-  Activity,
-  AppWindow,
-  Bot,
-  Building2,
-  Plug,
-  Settings,
-  UserCircle,
-};
+// Menu trái: 3 mục phẳng lấy từ MODULES (src/data/modules.ts). Menu cũ (src/data/menu.ts) giữ trong code, đang ẩn.
+// Khi đang mở một app (Hợp đồng online / Kế toán — app có menu riêng) menu tự thu gọn thành dải icon;
+// rê chuột vào thì bung ra nổi đè lên app, rời chuột thì thu lại.
+const ICONS: Record<string, LucideIcon> = { Calculator, Factory, FileSignature, Megaphone };
 
 export default function Sidebar() {
-  const { selectedMenuPath, setMenuSelection } = useAppStore();
-  const [open, setOpen] = useState<Record<string, boolean>>({
-    Department: true,
-    "Employee Profile": false,
-    Integration: false,
-    Apps: true,
-  });
+  const { view, selectedModule, openModule, showMap, showGuide } = useAppStore();
+  const collapsed = view !== "map" && view !== "guide";
+  const [hover, setHover] = useState(false);
+  const wide = !collapsed || hover;
 
   return (
-    <aside className="w-64 shrink-0 bg-ink text-white/90 flex flex-col border-r border-black/40 thin-scroll overflow-y-auto">
-      <div className="px-4 pt-5 pb-4 border-b border-white/5">
-        <div className="text-[10px] tracking-[0.22em] text-white/40 font-mono">
-          PLATFORM
-        </div>
-        <div className="text-base font-semibold tracking-tight mt-1">
-          Virtual Employees
-        </div>
-        <div className="text-[11px] text-white/40 mt-0.5 font-mono">
-          v0.1 · placeholder
-        </div>
-      </div>
+    <div className={`relative shrink-0 transition-[width] duration-200 ${collapsed ? "w-14" : "w-64"}`}>
+      <aside
+        onMouseEnter={() => collapsed && setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        className={`absolute inset-y-0 left-0 z-40 bg-ink text-white/90 flex flex-col border-r border-black/40 thin-scroll overflow-y-auto overflow-x-hidden transition-[width] duration-200 ${
+          wide ? "w-64" : "w-14"
+        } ${collapsed && hover ? "shadow-2xl" : ""}`}
+      >
+        <button
+          onClick={() => {
+            setHover(false);
+            showMap();
+          }}
+          className={`border-b border-white/5 text-left hover:bg-white/[0.03] ${wide ? "px-4 pt-5 pb-4" : "py-3 flex justify-center"}`}
+          title="Về sơ đồ"
+        >
+          {wide ? (
+            <>
+              <div className="text-[10px] tracking-[0.22em] text-white/40 font-mono whitespace-nowrap">NỀN TẢNG</div>
+              <div className="text-base font-semibold tracking-tight mt-1 whitespace-nowrap">Quản trị doanh nghiệp</div>
+              <div className="text-[11px] text-white/40 mt-0.5 font-mono">v0.2</div>
+            </>
+          ) : (
+            <span className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
+              <img src="/logo.png" alt="PSI" className="w-7 h-7" style={{ filter: "invert(1)" }} />
+            </span>
+          )}
+        </button>
 
-      <nav className="flex-1 py-2">
-        {MENU.map((section) => {
-          const Icon = ICONS[section.icon] ?? Building2;
-          const isOpen = open[section.label] ?? false;
-          const hasChildren = !!section.children?.length;
-          const isSectionSelected =
-            selectedMenuPath?.[0] === section.label && !selectedMenuPath?.[1];
-
-          return (
-            <div key={section.label} className="px-2">
+        <nav className="flex-1 py-2 px-2 space-y-0.5">
+          {visibleModules().map((m) => {
+            const Icon = ICONS[m.icon];
+            const selected = view === m.id || (view === "map" && selectedModule === m.id);
+            return (
               <button
+                key={m.id}
                 onClick={() => {
-                  if (section.href) {
-                    window.open(section.href, "_blank", "noopener,noreferrer");
-                  } else if (hasChildren) {
-                    setOpen((s) => ({ ...s, [section.label]: !isOpen }));
-                  } else {
-                    setMenuSelection([section.label]);
-                  }
+                  setHover(false);
+                  openModule(m.id);
                 }}
-                className={`w-full group flex items-center gap-2 px-2.5 py-2 rounded-md text-[13px] tracking-tight transition-colors ${
-                  isSectionSelected
-                    ? "bg-white/5 text-white"
-                    : "text-white/80 hover:bg-white/5 hover:text-white"
-                }`}
+                title={wide ? undefined : m.label}
+                className={`relative w-full group flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] tracking-tight transition-colors whitespace-nowrap ${
+                  wide ? "" : "justify-center"
+                } ${selected ? "bg-white/5 text-white" : "text-white/80 hover:bg-white/5 hover:text-white"}`}
               >
-                <Icon size={15} className="text-white/60 group-hover:text-accent transition-colors" />
-                <span className="flex-1 text-left">{section.label}</span>
-                {hasChildren && (
-                  <ChevronRight
-                    size={14}
-                    className={`text-white/40 transition-transform ${
-                      isOpen ? "rotate-90" : ""
-                    }`}
-                  />
+                {selected && <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-accent rounded-r" />}
+                <Icon
+                  size={wide ? 15 : 17}
+                  className={`shrink-0 ${selected ? "text-accent" : "text-white/60"} group-hover:text-accent transition-colors`}
+                />
+                {wide && <span className="flex-1 text-left">{m.label}</span>}
+                {wide && m.status === "soon" && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-white/50">Sắp có</span>
                 )}
               </button>
+            );
+          })}
+        </nav>
 
-              {hasChildren && isOpen && (
-                <ul className="ml-3 my-1 border-l border-white/10">
-                  {section.children!.map((leaf) => {
-                    const selected =
-                      selectedMenuPath?.[0] === section.label &&
-                      selectedMenuPath?.[1] === leaf.label;
-                    return (
-                      <li key={leaf.label}>
-                        <button
-                          onClick={() =>
-                            leaf.href
-                              ? window.open(leaf.href, "_blank", "noopener,noreferrer")
-                              : setMenuSelection([section.label, leaf.label])
-                          }
-                          className={`w-full flex items-center gap-2 pl-4 pr-2 py-1.5 text-[12.5px] tracking-tight transition-colors relative ${
-                            selected
-                              ? "text-white"
-                              : "text-white/55 hover:text-white"
-                          }`}
-                        >
-                          {selected && (
-                            <span className="absolute left-[-1px] top-1.5 bottom-1.5 w-[2px] bg-accent rounded-r" />
-                          )}
-                          <span
-                            className={`w-1 h-1 rounded-full ${
-                              selected ? "bg-accent" : "bg-white/20"
-                            }`}
-                          />
-                          <span>{leaf.label}</span>
-                          {leaf.href && <ExternalLink size={12} className="text-white/40 ml-auto" />}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          );
-        })}
-      </nav>
+        <div className="px-2 pb-2">
+          <button
+            onClick={() => {
+              setHover(false);
+              showGuide();
+            }}
+            title={wide ? undefined : "Hướng dẫn sử dụng"}
+            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] tracking-tight whitespace-nowrap transition-colors ${
+              wide ? "" : "justify-center"
+            } ${view === "guide" ? "bg-white/5 text-white" : "text-white/70 hover:bg-white/5 hover:text-white"}`}
+          >
+            <BookOpen size={wide ? 15 : 17} className={`shrink-0 ${view === "guide" ? "text-accent" : "text-white/60"}`} />
+            {wide && <span className="flex-1 text-left">Hướng dẫn sử dụng</span>}
+          </button>
+        </div>
 
-      <div className="px-4 py-3 border-t border-white/5 text-[11px] font-mono text-white/40 flex items-center justify-between">
-        <span>OPERATOR</span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-accent" />
-          j.simmons
-        </span>
-      </div>
-    </aside>
+        <div
+          className={`py-3 border-t border-white/5 text-[11px] font-mono text-white/40 flex items-center ${
+            wide ? "px-4 justify-between" : "justify-center"
+          }`}
+        >
+          {wide && <span className="whitespace-nowrap">NGƯỜI VẬN HÀNH</span>}
+          <span className="flex items-center gap-1.5" title="j.simmons">
+            <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+            {wide && "j.simmons"}
+          </span>
+        </div>
+      </aside>
+    </div>
   );
 }

@@ -2,34 +2,15 @@
 // Có bộ tính công thức tối giản — đủ cho các công thức sổ thu chi dùng (SUMIFS, INDEX, ROW, MATCH, IF, IFERROR, N,
 // HYPERLINK) — để kiểm thử "người dùng sửa tay trong Sheets thì số dư vẫn đúng".
 import { createFakeDrive } from './fake-drive.ts';
+import { applyBatch, colIndex, jsonResponse, newBook, parseA1, readRange, sheetsMeta, type ModelBook, type ModelCell, type ModelSheet } from '../src/local/model.ts';
 
-export interface FakeCell {
-  v?: string | number | boolean;
-  f?: string;
-}
-export interface FakeSheet {
-  sheetId: number;
-  title: string;
-  rows: FakeCell[][];
-  protected: number;
-  validations: number;
-  formats: number;
-}
-export interface FakeSpreadsheet {
-  id: string;
-  locale: string;
-  timeZone: string;
-  sheets: FakeSheet[];
-}
+export type FakeCell = ModelCell;
+export type FakeSheet = ModelSheet;
+export type FakeSpreadsheet = ModelBook;
+export { colIndex };
 
 const SHEETS_HOST = 'sheets.fake.test';
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-export function colIndex(letters: string): number {
-  let n = 0;
-  for (const ch of letters.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
-  return n - 1;
-}
+const json = jsonResponse;
 
 const quoteTitle = (t: string) => `'${t.replace(/'/g, "''")}'`;
 
@@ -304,101 +285,9 @@ export function createFakeGoogle() {
     if (b) return b;
     const f = drive.files.get(id);
     if (!f || f.mimeType !== 'application/vnd.google-apps.spreadsheet') return null;
-    b = { id, locale: 'en_US', timeZone: 'America/Los_Angeles', sheets: [{ sheetId: 0, title: 'Sheet1', rows: [], protected: 0, validations: 0, formats: 0 }] };
+    b = newBook(id);
     books.set(id, b);
     return b;
-  }
-
-  function parseA1(b: FakeSpreadsheet, range: string): { sheet: FakeSheet; r1: number; r2: number; c1: number; c2: number } | null {
-    const m = /^(?:'((?:[^']|'')*)'|([^!]+))!(.*)$/.exec(range);
-    if (!m) return null;
-    const sheet = b.sheets.find((s) => s.title === (m[1] ?? m[2]).replace(/''/g, "'"));
-    if (!sheet) return null;
-    const a1 = m[3];
-    let x: RegExpExecArray | null;
-    if ((x = /^(\d+):(\d+)$/.exec(a1))) return { sheet, r1: Number(x[1]) - 1, r2: Number(x[2]) - 1, c1: 0, c2: 25 };
-    if ((x = /^([A-Z]+)(\d+):([A-Z]+)(\d*)$/.exec(a1))) {
-      return { sheet, c1: colIndex(x[1]), r1: Number(x[2]) - 1, c2: colIndex(x[3]), r2: x[4] ? Number(x[4]) - 1 : Infinity };
-    }
-    return null;
-  }
-
-  const lastDataRow = (s: FakeSheet) => {
-    for (let r = s.rows.length - 1; r >= 0; r--) if (s.rows[r]?.some((c) => c && (c.f || (c.v !== undefined && c.v !== '')))) return r;
-    return -1;
-  };
-
-  const toCell = (cd: { userEnteredValue?: { stringValue?: string; numberValue?: number; formulaValue?: string; boolValue?: boolean } }): FakeCell => {
-    const u = cd?.userEnteredValue;
-    if (!u) return {};
-    if (u.formulaValue !== undefined) return { f: u.formulaValue };
-    if (u.numberValue !== undefined) return { v: u.numberValue };
-    if (u.boolValue !== undefined) return { v: u.boolValue };
-    return { v: u.stringValue ?? '' };
-  };
-
-  function writeRows(s: FakeSheet, r0: number, c0: number, rows: { values?: unknown[] }[], fields: string) {
-    rows.forEach((row, i) => {
-      const target = (s.rows[r0 + i] ??= []);
-      (row.values ?? []).forEach((cd, j) => {
-        if (!/userEnteredValue/.test(fields)) return;
-        const cell = toCell(cd as never);
-        if (cell.f === undefined && cell.v === undefined) return;
-        target[c0 + j] = cell;
-      });
-    });
-  }
-
-  function applyRequest(b: FakeSpreadsheet, req: Record<string, any>): unknown {
-    const sheetById = (id: number) => {
-      const s = b.sheets.find((x) => x.sheetId === id);
-      if (!s) throw Object.assign(new Error(`No grid with id: ${id}`), { status: 400 });
-      return s;
-    };
-    if (req.updateSpreadsheetProperties) {
-      Object.assign(b, req.updateSpreadsheetProperties.properties);
-      return {};
-    }
-    if (req.updateSheetProperties) {
-      const pr = req.updateSheetProperties.properties;
-      const s = sheetById(pr.sheetId);
-      if (pr.title) s.title = pr.title;
-      return {};
-    }
-    if (req.addSheet) {
-      const pr = req.addSheet.properties;
-      if (b.sheets.some((s) => s.title.toLowerCase() === String(pr.title).toLowerCase())) {
-        throw Object.assign(new Error(`A sheet with the name "${pr.title}" already exists.`), { status: 400 });
-      }
-      const s: FakeSheet = { sheetId: pr.sheetId ?? Math.floor(Math.random() * 1e9), title: pr.title, rows: [], protected: 0, validations: 0, formats: 0 };
-      b.sheets.push(s);
-      return { addSheet: { properties: { sheetId: s.sheetId, title: s.title } } };
-    }
-    if (req.updateCells) {
-      const { start, rows, fields } = req.updateCells;
-      writeRows(sheetById(start.sheetId), start.rowIndex ?? 0, start.columnIndex ?? 0, rows, fields);
-      return {};
-    }
-    if (req.appendCells) {
-      const s = sheetById(req.appendCells.sheetId);
-      writeRows(s, lastDataRow(s) + 1, 0, req.appendCells.rows, req.appendCells.fields);
-      return {};
-    }
-    if (req.deleteDimension) {
-      const r = req.deleteDimension.range;
-      const s = sheetById(r.sheetId);
-      if (r.dimension !== 'ROWS') throw Object.assign(new Error('fake-sheets: chỉ xoá dòng'), { status: 400 });
-      s.rows.splice(r.startIndex, (r.endIndex ?? s.rows.length) - r.startIndex);
-      return {};
-    }
-    if (req.deleteSheet) {
-      b.sheets = b.sheets.filter((x) => x.sheetId !== req.deleteSheet.sheetId);
-      return {};
-    }
-    if (req.repeatCell) { sheetById(req.repeatCell.range.sheetId).formats++; return {}; }
-    if (req.setDataValidation) { sheetById(req.setDataValidation.range.sheetId).validations++; return {}; }
-    if (req.addProtectedRange) { sheetById(req.addProtectedRange.protectedRange.range.sheetId).protected++; return {}; }
-    throw Object.assign(new Error(`fake-sheets: chưa hỗ trợ ${Object.keys(req)[0]}`), { status: 400 });
   }
 
   const sheetsFetch = async (url: URL, init: RequestInit): Promise<Response> => {
@@ -414,12 +303,11 @@ export function createFakeGoogle() {
       const body = JSON.parse(String(init.body));
       batches.push(body.requests);
       // Nguyên tử như Sheets thật: lỗi ở một yêu cầu thì không áp dụng yêu cầu nào.
-      const snapshot = structuredClone(b);
       try {
-        const replies = body.requests.map((r: Record<string, unknown>) => applyRequest(b, r));
+        const { book: next, replies } = applyBatch(b, body.requests);
+        Object.assign(b, next);
         return json(200, { spreadsheetId: b.id, replies });
       } catch (e) {
-        Object.assign(b, snapshot);
         return json((e as { status?: number }).status ?? 500, { error: { code: 400, message: (e as Error).message } });
       }
     }
@@ -429,21 +317,10 @@ export function createFakeGoogle() {
       if (!r) return json(400, { error: { code: 400, message: `Unable to parse range: ${range}` } });
       const render = url.searchParams.get('valueRenderOption') || 'FORMATTED_VALUE';
       const evalCell = createEvaluator(b);
-      const values: unknown[][] = [];
-      for (let i = r.r1; i <= Math.min(r.r2, r.sheet.rows.length - 1); i++) {
-        const row = r.sheet.rows[i] ?? [];
-        const out: unknown[] = [];
-        for (let j = r.c1; j <= Math.min(r.c2, row.length - 1); j++) {
-          const c = row[j];
-          out.push(!c ? '' : render === 'FORMULA' && c.f ? c.f : evalCell(r.sheet, i, c));
-        }
-        while (out.length && out[out.length - 1] === '') out.pop();
-        values.push(out);
-      }
-      while (values.length && values[values.length - 1].length === 0) values.pop();
+      const values = readRange(r, (sheet, i, c) => (render === 'FORMULA' && c.f ? c.f : evalCell(sheet, i, c)));
       return json(200, { range, majorDimension: 'ROWS', values });
     }
-    if (method === 'GET') return json(200, { spreadsheetId: b.id, properties: { locale: b.locale, timeZone: b.timeZone }, sheets: b.sheets.map((s, index) => ({ properties: { sheetId: s.sheetId, title: s.title, index } })) });
+    if (method === 'GET') return json(200, sheetsMeta(b));
     return json(404, { error: { code: 404, message: 'not found' } });
   };
 

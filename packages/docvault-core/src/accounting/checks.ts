@@ -87,6 +87,25 @@ export function invoiceWarnings(book: Book, inv: Invoice): string[] {
   }
   const dup = book.invoices.find((x) => x.id !== inv.id && invoiceKey(x, c.taxCode) === invoiceKey(inv, c.taxCode));
   if (dup) w.push(`Hoá đơn ${invoiceLabel(inv)} đã có trong sổ.`);
+  else {
+    // Thiếu ký hiệu / số / MST thì khoá trùng không bắt được: so thêm cùng ngày + cùng tổng + cùng bên bán / mua.
+    const same = (a: string | undefined, b: string | undefined) => !a || !b || a.trim().toLowerCase() === b.trim().toLowerCase();
+    const near = book.invoices.find(
+      (x) =>
+        x.id !== inv.id &&
+        x.direction === inv.direction &&
+        x.date === inv.date &&
+        x.total === inv.total &&
+        inv.total > 0 &&
+        same(x.partyTaxCode, inv.partyTaxCode) &&
+        same(x.partyName, inv.partyName),
+    );
+    if (near) w.push(`Có thể trùng: đã có hoá đơn ${invoiceLabel(near)} cùng ngày, cùng tổng tiền${near.partyName ? ` của ${near.partyName}` : ''}.`);
+  }
+  if (inv.status === 'ok' && !String(inv.number || '').trim()) w.push('Chưa có số hoá đơn — nên bổ sung ký hiệu, số khi có.');
+  if (inv.status === 'ok' && inv.direction === 'in' && inv.deductible && inv.vat > 0 && !inv.partyTaxCode) {
+    w.push('Thiếu MST người bán: thuế GTGT đầu vào chỉ được khấu trừ khi hoá đơn ghi đủ MST — bổ sung trước khi kê khai.');
+  }
   return w;
 }
 

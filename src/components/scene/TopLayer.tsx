@@ -1,67 +1,24 @@
 import { Edges, Html } from "@react-three/drei";
 import Platform from "./Platform";
-import { useAppStore } from "../../store/useAppStore";
 
+// Lớp trên chỉ làm nền (Việt hoá, không bấm). Trước đây "Integrations" mở menu Integration — menu này đang ẩn.
 const SLABS = [
-  { id: "analytics", label: "ANALYTICS", x: -4.6, menu: null },
-  { id: "workflows", label: "WORKFLOWS", x: 0, menu: null },
-  { id: "integrations", label: "INTEGRATIONS", x: 4.6, menu: ["Integration"] },
+  { id: "analytics", label: "PHÂN TÍCH", x: -4.6 },
+  { id: "workflows", label: "QUY TRÌNH", x: 0 },
+  { id: "integrations", label: "TÍCH HỢP", x: 4.6 },
 ];
 
 export default function TopLayer() {
-  const { selectedMenuPath, setMenuSelection } = useAppStore();
   const y = 5;
-
   return (
     <group>
-      {SLABS.map((slab) => {
-        const highlighted =
-          slab.menu && selectedMenuPath?.[0] === slab.menu[0];
-        return (
-          <group key={slab.id} position={[slab.x, y, 0]}>
-            <Platform
-              position={[0, 0, 0]}
-              size={[3, 0.18, 2.2]}
-              label={slab.label}
-              labelOffset={0.55}
-              fill={highlighted ? "#e9fbf2" : "#ffffff"}
-              edgeColor={highlighted ? "#00d97e" : "#111111"}
-            >
-              <ScreenIcons variant={slab.id as any} highlighted={!!highlighted} />
-            </Platform>
-            {/* invisible click target */}
-            <mesh
-              onClick={(e) => {
-                e.stopPropagation();
-                if (slab.menu) setMenuSelection(slab.menu as string[]);
-              }}
-              position={[0, 0.4, 0]}
-            >
-              <boxGeometry args={[3, 0.6, 2.2]} />
-              <meshBasicMaterial transparent opacity={0} />
-            </mesh>
-          </group>
-        );
-      })}
-
-      {/* SIMULATION badge above */}
-      <group position={[0, y + 1.5, 0]}>
-        <Html center distanceFactor={10} style={{ pointerEvents: "none" }}>
-          <div className="text-[9px] tracking-[0.3em] font-mono text-black/50 mb-1 text-center">
-            SIMULATION
-          </div>
-          <div className="flex flex-col gap-0.5 items-center">
-            {["Option 01", "Option 02", "Option 03"].map((o) => (
-              <div
-                key={o}
-                className="text-[9px] font-mono px-2 py-0.5 border border-black/20 bg-white rounded-full text-black/70 whitespace-nowrap"
-              >
-                {o}
-              </div>
-            ))}
-          </div>
-        </Html>
-      </group>
+      {SLABS.map((slab) => (
+        <group key={slab.id} position={[slab.x, y, 0]}>
+          <Platform position={[0, 0, 0]} size={[3, 0.18, 2.2]} label={slab.label} labelOffset={0.55}>
+            <ScreenIcons variant={slab.id as any} highlighted={false} />
+          </Platform>
+        </group>
+      ))}
     </group>
   );
 }

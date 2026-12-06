@@ -2,8 +2,8 @@
 // Một workbook nhiều sheet; ô là chữ hoặc số; vài kiểu định dạng có sẵn (đậm, tiền #,##0, tiêu đề…).
 // Nén ZIP kiểu "store" (không nén) — file lớn hơn một chút nhưng Excel / Google Sheets / LibreOffice đều mở được.
 
-export type XlsxStyle = 'bold' | 'money' | 'moneyBold' | 'title' | 'italic' | 'header' | 'wrap' | 'moneyItalic';
-export type XlsxValue = string | number | null | undefined;
+export type XlsxStyle = 'bold' | 'money' | 'moneyBold' | 'title' | 'italic' | 'header' | 'wrap' | 'moneyItalic' | 'date' | 'datetime';
+export type XlsxValue = string | number | boolean | null | undefined;
 export type XlsxCell = XlsxValue | { v: XlsxValue; s?: XlsxStyle };
 
 export interface XlsxSheet {
@@ -17,7 +17,7 @@ export interface XlsxSheet {
   freezeRows?: number;
 }
 
-const STYLE_ID: Record<XlsxStyle, number> = { bold: 1, money: 2, moneyBold: 3, title: 4, italic: 5, header: 6, wrap: 7, moneyItalic: 8 };
+const STYLE_ID: Record<XlsxStyle, number> = { bold: 1, money: 2, moneyBold: 3, title: 4, italic: 5, header: 6, wrap: 7, moneyItalic: 8, date: 9, datetime: 10 };
 
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
@@ -43,6 +43,7 @@ function sheetXml(sh: XlsxSheet): string {
           const ref = `${colName(c)}${r + 1}`;
           const st = s ? ` s="${STYLE_ID[s]}"` : typeof v === 'number' && Number.isInteger(v) && Math.abs(v) >= 1000 ? ' s="2"' : '';
           if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${st}><v>${v}</v></c>`;
+          if (typeof v === 'boolean') return `<c r="${ref}"${st} t="b"><v>${v ? 1 : 0}</v></c>`;
           return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${esc(String(v))}</t></is></c>`;
         })
         .join('');
@@ -59,12 +60,12 @@ function sheetXml(sh: XlsxSheet): string {
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0;-#,##0;&quot;-&quot;"/></numFmts>
+<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0;-#,##0;&quot;-&quot;"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy hh:mm"/></numFmts>
 <fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><i/><sz val="11"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF7"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="9">
+<cellXfs count="11">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
@@ -74,6 +75,8 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
 <xf numFmtId="164" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
 </cellXfs>
 </styleSheet>`;
 

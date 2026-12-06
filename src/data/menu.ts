@@ -6,6 +6,7 @@ import type { MenuSection } from "../types";
 export const HOPDONGONLINE_URL: string =
   import.meta.env.VITE_HOPDONGONLINE_URL || "/online-contract/";
 
+// Menu cũ (demo 7 nhóm) — ĐANG ẨN: menu trái giờ đọc src/data/modules.ts. Giữ để bật lại khi cần.
 export const MENU: MenuSection[] = [
   {
     label: "Department",

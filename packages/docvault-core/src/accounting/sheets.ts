@@ -9,6 +9,7 @@
 import type { DriveClient, DriveFile } from '../drive.ts';
 import { qstr } from '../drive.ts';
 import { type LedgerOptions, LedgerClient } from '../ledger/sheets.ts';
+import type { TxLogRow } from './txlog.ts';
 import {
   LEDGER_LOCALE,
   LEDGER_TIME_ZONE,
@@ -74,7 +75,7 @@ export interface TableDef {
 const invoiceCols = (party: string): Col[] => [
   c('id', 'ID', 'text', true),
   c('series', 'Ký hiệu'),
-  c('number', 'Số', 'text', true),
+  c('number', 'Số'),
   c('date', 'Ngày', 'date', true),
   c('partyTaxCode', `MST ${party}`),
   c('partyName', `Tên ${party}`),
@@ -281,7 +282,31 @@ export const TABLES = {
       ...META,
     ],
   },
+  /** Nhật ký giao dịch: mọi giao dịch, mỗi dòng một giao dịch + link chứng từ. SINH LẠI từ sổ (writeTxLog), chỉ để đọc. */
+  txlog: {
+    tab: TAB.txlog,
+    keyed: false,
+    cols: [
+      c('date', 'Ngày', 'date', true),
+      c('type', 'Loại giao dịch', 'text', true),
+      c('flow', 'Thu / Chi'),
+      c('docNo', 'Số chứng từ'),
+      c('party', 'Đối tác'),
+      c('memo', 'Diễn giải'),
+      c('net', 'Tiền hàng', 'money'),
+      c('vat', 'Thuế GTGT', 'money'),
+      c('amount', 'Số tiền', 'money', true),
+      c('account', 'TK tiền / công nợ'),
+      c('status', 'Trạng thái'),
+      c('docUrl', 'Chứng từ (link hồ sơ)'),
+      c('sourceTab', 'Nguồn (tab)'),
+      c('sourceId', 'Nguồn (ID)'),
+    ],
+  },
 } satisfies Record<string, TableDef>;
+
+/** Bảng chỉ ghi (sinh lại từ sổ) — readBook không đọc, sổ cũ chưa có tab vẫn mở được. */
+const OUTPUT_TABLES = new Set<TableName>(['txlog']);
 
 export type TableName = keyof typeof TABLES;
 
@@ -303,6 +328,7 @@ const COMPANY_KEYS: [keyof CompanySettings, string, ColType][] = [
   ['fiscalStartMonth', 'Tháng bắt đầu năm tài chính', 'num'],
   ['parValue', 'Mệnh giá cổ phần', 'money'],
   ['citRate', 'Thuế suất TNDN', 'num'],
+  ['defaultVat', 'Thuế suất GTGT mặc định (10 / 8)', 'text'],
   ['lockedThrough', 'Đã khoá sổ tới ngày', 'date'],
   ['templateSet', 'Bộ mẫu biểu', 'text'],
   ['expenseMap', 'Ánh xạ chi phí → TK', 'json'],
@@ -457,7 +483,7 @@ export class AccountingClient {
         }
       });
       // Tab hệ thống: chỉ cảnh báo khi sửa tay (task3.md mục 8)
-      const system = t.tab === TAB.journal || t.tab === TAB.log;
+      const system = t.tab === TAB.journal || t.tab === TAB.log || t.tab === TAB.txlog;
       requests.push({
         addProtectedRange: {
           protectedRange: {
@@ -604,7 +630,7 @@ export class AccountingClient {
   // ---------- cả sổ ----------
   /** Đọc toàn bộ sổ vào bộ nhớ (một công ty nhỏ: vài nghìn chứng từ / năm). */
   async readBook(spreadsheetId: string): Promise<Book> {
-    const names = Object.keys(TABLES) as TableName[];
+    const names = (Object.keys(TABLES) as TableName[]).filter((n) => !OUTPUT_TABLES.has(n));
     const [company, ...tables] = await Promise.all([this.readCompany(spreadsheetId), ...names.map((n) => this.readTable(spreadsheetId, n))]);
     const t = Object.fromEntries(names.map((n, i) => [n, tables[i].rows.map((r) => r.values)])) as Record<TableName, Record<string, unknown>[]>;
     const book = emptyBook(company);
@@ -806,6 +832,18 @@ export class AccountingClient {
     if (lines.length) requests.push({ appendCells: { sheetId: tab.sheetId, rows: lines.map((x) => ({ values: this.rowCells(def, header, x, 'app') })), fields: 'userEnteredValue' } });
     if (requests.length) await this.sheets.batchUpdate(spreadsheetId, requests);
     return lines.length;
+  }
+
+  /** Ghi lại tab Nhat_ky_giao_dich từ sổ (transactionLog). Sổ cũ chưa có tab thì dựng tab trước. */
+  async writeTxLog(spreadsheetId: string, rows: TxLogRow[]): Promise<void> {
+    const items = rows.map(({ id: _id, ...r }) => r as unknown as Record<string, unknown>);
+    try {
+      await this.replaceAll(spreadsheetId, 'txlog', items, 'app');
+    } catch (err) {
+      if (!(err instanceof AccountingError) || err.code !== 'structure') throw err;
+      await this.setupBook(spreadsheetId);
+      await this.replaceAll(spreadsheetId, 'txlog', items, 'app');
+    }
   }
 
   /** Lưu một bút toán kế toán nhập / sửa tay (thay bút toán tay cùng ID nếu có). */

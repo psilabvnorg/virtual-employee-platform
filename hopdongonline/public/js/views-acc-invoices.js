@@ -1,6 +1,7 @@
 'use strict';
 /* Kế toán — hoá đơn đầu vào / đầu ra (task3.md 2.3, K3) và thu chi khác.
-   Nhập: kéo thả XML hoá đơn điện tử (nhanh, chính xác nhất) · nhập tay kèm PDF / ảnh · dán bảng kê từ cổng hoá đơn.
+   Nhập: ảnh / PDF hoá đơn rồi nhập số tiền (cách chính) · "Cách khác": XML hoá đơn điện tử (chính xác nhất),
+   nhập tay có dòng hàng, dán bảng kê từ cổng hoá đơn.
    Mỗi hoá đơn: 1 dòng ở tab Hoa_don_vao / Hoa_don_ra (+ dòng hàng ở Hoa_don_dong), chứng từ lên Drive,
    bút toán do engine tự sinh khi đọc sổ. */
 
@@ -27,6 +28,8 @@ const ACC_RATES = [
 const accCatLabel = (dir, cat) => ((dir === 'in' ? ACC_IN_CATS : ACC_OUT_CATS).find(([k]) => k === cat) || [, cat])[1];
 const accRateNum = (r) => (/^\d+$/.test(r) ? Number(r) : 0);
 const accVatOf = (net, rate) => Math.round((net * accRateNum(rate)) / 100);
+/** Số tiền người dùng nhập đã gồm VAT → tiền thuế trong đó. */
+const accVatIn = (gross, rate) => DocVault.vatIncluded(gross, rate);
 const accPayOpts = (dir) => [
   ['', dir === 'in' ? 'Chưa trả — ghi công nợ 331' : 'Chưa thu — ghi công nợ 131'],
   ['1121', dir === 'in' ? 'Đã trả bằng chuyển khoản' : 'Đã thu bằng chuyển khoản'],
@@ -58,7 +61,7 @@ function accDraft(book, dir, base) {
     net: 0,
     vat: 0,
     total: 0,
-    rate: '10',
+    rate: accDefaultVat(book.company),
     lines: [],
     deductible: dir === 'in',
     citNonDeductible: false,
@@ -76,7 +79,7 @@ function accDraft(book, dir, base) {
 
 /** Hoá đơn sạch để ghi sổ (bỏ các trường phụ của bản nháp). */
 function accInvoiceOf(d) {
-  const { pay, payDate, assetGroup, assetYears, prepaidMonths, checked, touched, xml, pdf, problem, dup, note2, fileName, ...inv } = d;
+  const { pay, payDate, assetGroup, assetYears, prepaidMonths, checked, touched, xml, pdf, problem, dup, note2, fileName, docName, tag, ...inv } = d;
   return inv;
 }
 
@@ -84,17 +87,39 @@ function accDraftProblems(book, d, drafts) {
   const C = DocVault;
   const inv = accInvoiceOf(d);
   const p = C.invoiceProblem(inv);
-  const out = { error: p || (!d.number ? 'thiếu số hoá đơn' : !d.partyName && !d.partyTaxCode ? 'thiếu tên / MST đối tác' : null), warnings: [] };
+  // Hoá đơn nhập từ ảnh / PDF được phép thiếu ký hiệu, số, đối tác: chỉ cảnh báo (engine: invoiceWarnings).
+  const out = { error: p, warnings: [] };
   const key = C.invoiceKey(inv, book.company.taxCode);
   if (book.invoices.some((x) => C.invoiceKey(x, book.company.taxCode) === key)) out.dup = 'Đã có trong sổ';
   else if (drafts && drafts.some((x) => x !== d && x.checked && C.invoiceKey(accInvoiceOf(x), book.company.taxCode) === key && drafts.indexOf(x) < drafts.indexOf(d))) out.dup = 'Trùng hoá đơn khác trong danh sách';
   out.warnings = C.invoiceWarnings({ ...book, invoices: book.invoices }, inv).filter((w) => !/đã có trong sổ/.test(w));
+  if (!d.partyName && !d.partyTaxCode) out.warnings.push(`Chưa có tên / MST ${d.direction === 'in' ? 'người bán' : 'người mua'}.`);
   const limit = C.rulesFor(Number((d.date || '2026').slice(0, 4))).cashVatLimit;
   if (d.direction === 'in' && d.pay === '1111' && d.total >= limit && d.vat) out.warnings.push(`Trả tiền mặt hoá đơn từ ${accMoney(limit)} ₫: thuế GTGT không được khấu trừ.`);
   return out;
 }
 
-/** Ghi các bản nháp vào sổ: chứng từ lên Drive, dòng hoá đơn, dòng hàng, TSCĐ / trả trước, thanh toán. */
+/** Hồ sơ hoá đơn trong kho tài liệu — cùng loại / tên file / thư mục với "Lưu tài liệu" (Hop_dong_va_hoa_don/<năm>/Q<n>). */
+const accDocMeta = (inv, d = {}) => ({ category: 'hop_dong_va_hoa_don', docType: 'hoa_don', type: d.tag || '', name: d.docName || inv.partyName || inv.note || '', date: inv.date });
+/**
+ * Lưu chứng từ hoá đơn bằng đúng hàm của "Lưu tài liệu" (drive.uploadDoc: đặt tên, xếp thư mục, appProperties
+ * để app Doc Vault tìm thấy). XML đi kèm lưu cùng thư mục, cùng tên. Trả về link hồ sơ.
+ */
+async function accStoreDoc(a, inv, d, blob, ext, cache) {
+  const description = `Kế toán · ${inv.direction === 'in' ? 'Hoá đơn đầu vào' : 'Hoá đơn đầu ra'} ${DocVault.invoiceLabel(inv)}`;
+  return accStoreFile(a, accDocMeta(inv, d), blob, ext, { description, props: { ketoan_hd: inv.id } }, cache);
+}
+/** Lưu một chứng từ vào kho tài liệu (cùng tên file / thư mục như "Lưu tài liệu"); trả về link hồ sơ. */
+async function accStoreFile(a, meta, blob, ext, { description, props }, cache) {
+  const C = DocVault;
+  if (ext === 'pdf') return (await a.ctx.drive.uploadDoc({ rootId: a.ctx.rootId, meta, pdf: blob, description, extraAppProperties: props, cache })).webViewLink;
+  const folderId = await a.ctx.drive.ensurePath(a.ctx.rootId, C.folderPath(meta), cache);
+  const name = C.uniqueName(C.buildFileName(meta).replace(/\.pdf$/, '.xml'), await a.ctx.drive.namesIn(folderId));
+  const f = await a.ctx.drive.uploadFile({ name, parentId: folderId, data: blob, mimeType: 'application/xml', appProperties: props, description });
+  return f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`;
+}
+
+/** Ghi các bản nháp vào sổ: hồ sơ vào kho tài liệu, dòng hoá đơn, dòng hàng, TSCĐ / trả trước, thanh toán. */
 async function accSaveDrafts(a, drafts, onProgress = () => {}) {
   const C = DocVault;
   const cache = new Map();
@@ -107,20 +132,16 @@ async function accSaveDrafts(a, drafts, onProgress = () => {}) {
   for (const d of drafts) {
     onProgress(`Đang tải chứng từ ${++n}/${drafts.length}…`);
     const inv = accInvoiceOf(d);
-    if (d.xml) {
-      const up = await C.uploadInvoiceFile(a.ctx.drive, a.ctx.rootId, inv, new Blob([d.xml], { type: 'application/xml' }), 'xml', cache);
-      inv.xmlUrl = up.webViewLink;
-    }
+    if (d.xml) inv.xmlUrl = await accStoreDoc(a, inv, d, new Blob([d.xml], { type: 'application/xml' }), 'xml', cache);
     if (d.pdf) {
       let blob = d.pdf;
       if (!/pdf$/i.test(blob.type || '') && !/\.pdf$/i.test(blob.name || '')) blob = await C.imagesToPdf([{ blob: d.pdf, name: d.pdf.name }]);
-      const up = await C.uploadInvoiceFile(a.ctx.drive, a.ctx.rootId, inv, blob, 'pdf', cache);
-      inv.pdfUrl = up.webViewLink;
+      inv.pdfUrl = await accStoreDoc(a, inv, d, blob, 'pdf', cache);
     }
     invRows[inv.direction].push(C.invoiceRow(inv));
     inv.lines.forEach((l, i) => lines.push({ invoiceId: inv.id, stt: i + 1, ...l }));
     const cost = inv.net + (inv.deductible ? 0 : inv.vat);
-    if (inv.direction === 'in' && inv.category === 'asset' && !a.book.assets.some((x) => x.sourceInvoiceId === inv.id)) {
+    if (inv.status === 'ok' && inv.direction === 'in' && inv.category === 'asset' && !a.book.assets.some((x) => x.sourceInvoiceId === inv.id)) {
       assets.push({
         id: C.newId('ts_'),
         name: (inv.lines[0] && inv.lines[0].name) || inv.note || `TSCĐ mua của ${inv.partyName}`,
@@ -136,7 +157,7 @@ async function accSaveDrafts(a, drafts, onProgress = () => {}) {
         status: 'active',
       });
     }
-    if (inv.direction === 'in' && inv.category === 'prepaid' && !a.book.prepaids.some((x) => x.sourceInvoiceId === inv.id)) {
+    if (inv.status === 'ok' && inv.direction === 'in' && inv.category === 'prepaid' && !a.book.prepaids.some((x) => x.sourceInvoiceId === inv.id)) {
       prepaids.push({
         id: C.newId('tt_'),
         name: (inv.lines[0] && inv.lines[0].name) || inv.note || `Trả trước — ${inv.partyName}`,
@@ -183,9 +204,12 @@ async function viewAccInvoices(root, params, query) {
         <input type="search" data-f="q" placeholder="Tìm số HĐ, ${party.toLowerCase()}, MST…" value="${esc(f.q)}">
       </div>
       <div class="actions acc-w">
-        <button class="btn primary" type="button" data-act="xml">＋ Kéo thả XML</button>
-        <button class="btn" type="button" data-act="manual">＋ Nhập tay</button>
-        <button class="btn" type="button" data-act="paste">Dán bảng kê</button>
+        <button class="btn primary" type="button" data-act="photo">＋ Thêm hoá đơn</button>
+        <details class="acc-more"><summary class="btn">Cách khác ▾</summary><div class="acc-more-menu">
+          <button type="button" data-act="xml">Kéo thả XML hoá đơn điện tử<span class="small muted">chính xác nhất: tự có ký hiệu, số, MST, dòng hàng</span></button>
+          <button type="button" data-act="manual">Nhập tay đầy đủ<span class="small muted">có dòng hàng (nhập / xuất kho)</span></button>
+          <button type="button" data-act="paste">Dán bảng kê<span class="small muted">từ hoadondientu.gdt.gov.vn</span></button>
+        </div></details>
       </div>
     </div>
     <div class="card"><div class="table-wrap" data-el="list"></div></div>`;
@@ -203,7 +227,7 @@ async function viewAccInvoices(root, params, query) {
     if (!rows.length) {
       list.innerHTML = all.length
         ? '<p class="muted">Không có hoá đơn nào khớp bộ lọc.</p>'
-        : `<div class="empty"><h2>Chưa có hoá đơn ${dir === 'in' ? 'đầu vào' : 'đầu ra'}</h2><p class="muted">Kéo thả file XML hoá đơn điện tử (một hoặc nhiều) — app đọc số, ngày, MST, từng dòng hàng, thuế suất và tự định khoản.</p></div>`;
+        : `<div class="empty"><h2>Chưa có hoá đơn ${dir === 'in' ? 'đầu vào' : 'đầu ra'}</h2><p class="muted">Bấm “＋ Thêm hoá đơn (ảnh / PDF)”: chụp hoặc chọn file hoá đơn, nhập tiền hàng và thuế suất — app tự định khoản. Có file XML hoá đơn điện tử thì dùng “Cách khác”.</p></div>`;
       return;
     }
     const sum = (k) => rows.reduce((s, r) => s + (r.i.status === 'ok' ? r.i[k] : 0), 0);
@@ -276,10 +300,256 @@ async function viewAccInvoices(root, params, query) {
   };
   $$('[data-f]', body).forEach((el) => el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', sync));
   render();
-  $('[data-act=xml]', body).onclick = () => accXmlModal(a, dir);
-  $('[data-act=manual]', body).onclick = () => accInvoiceForm(a, dir, null);
-  $('[data-act=paste]', body).onclick = () => accPasteModal(a, dir);
+  const more = $('.acc-more', body);
+  const pick = (fn) => () => {
+    more.open = false;
+    fn();
+  };
+  $('[data-act=photo]', body).onclick = () => accPhotoInvoiceModal(a, dir);
+  $('[data-act=xml]', body).onclick = pick(() => accXmlModal(a, dir));
+  $('[data-act=manual]', body).onclick = pick(() => accInvoiceForm(a, dir, null));
+  $('[data-act=paste]', body).onclick = pick(() => accPasteModal(a, dir));
+  if (a.canEdit && query.add === 'photo') accPhotoInvoiceModal(a, dir);
   if (a.canEdit && query.add === 'xml') accXmlModal(a, dir);
+}
+
+// ---------- thêm hoá đơn: 1 màn hình — ảnh / PDF + số tiền ----------
+/**
+ * Thêm một hoá đơn = 3 việc, một nút:
+ *   ① lưu hồ sơ: ghép ảnh → 1 PDF, lưu vào kho tài liệu bằng đúng code của "Lưu tài liệu"
+ *     (docPagesPicker + docTagPicker + drive.uploadDoc → Hop_dong_va_hoa_don/<năm>/Q<n>/…-hoa_don.pdf)
+ *   ② ghi sổ: dòng hoá đơn (+ thanh toán) vào sổ kế toán; tab Nhat_ky_giao_dich (mọi giao dịch + link hồ sơ) tự cập nhật
+ *   ③ hạch toán: engine tự định khoản → bảng cân đối kế toán, kết quả kinh doanh, tờ khai thuế.
+ */
+/** Khối chọn trang chứng từ (docPagesPicker của "Lưu tài liệu") + xem trước trang 1. Trả về picker (+ dispose). */
+function accPagesView(pagesEl, viewEl, onAdd = () => {}) {
+  let viewUrl = '';
+  const free = () => {
+    if (viewUrl) URL.revokeObjectURL(viewUrl);
+    viewUrl = '';
+  };
+  const pk = docPagesPicker(pagesEl, {
+    onChange: (reason) => {
+      free();
+      viewEl.classList.toggle('hidden', !pk.hasContent());
+      if (pk.picked) {
+        viewUrl = URL.createObjectURL(pk.picked);
+        viewEl.innerHTML = `<iframe title="Chứng từ" src="${viewUrl}"></iframe>`;
+      } else if (pk.items.length) {
+        const it = pk.items[0];
+        viewEl.innerHTML = `<img alt="Trang 1" src="${it.url}" style="rotate:${it.rotate}deg">`;
+      } else viewEl.innerHTML = '';
+      if (reason === 'add') onAdd();
+    },
+  });
+  pk.dispose = free;
+  return pk;
+}
+
+function accPhotoInvoiceModal(a, dir) {
+  const C = DocVault;
+  const book = a.book;
+  const party = dir === 'in' ? 'người bán' : 'người mua';
+  const base = accDraft(book, dir, {});
+  const cats = dir === 'in' ? ACC_IN_CATS : ACC_OUT_CATS;
+  const known = [...new Map(book.invoices.filter((i) => i.direction === dir && i.partyName).map((i) => [i.partyName, i.partyTaxCode])).entries()];
+  const m = modal(
+    `Thêm hoá đơn ${dir === 'in' ? 'đầu vào' : 'đầu ra'}`,
+    `<div class="acc-photo"><div class="acc-photo-grid">
+      <section>
+        <div data-el="pages"></div>
+        <div class="acc-photo-view hidden" data-el="view"></div>
+      </section>
+      <form data-el="inv">
+        <div class="row">
+          <label class="f"><span>Ngày hoá đơn *</span><input type="date" name="date" required value="${accIso(base.date)}"></label>
+          <label class="f"><span>Phân loại *</span><select name="category">${accOpts(cats, base.category)}</select></label>
+        </div>
+        <div data-el="rates"></div>
+        <button class="btn sm" type="button" data-act="add-rate">＋ Thêm thuế suất</button>
+        <p class="acc-total">Tổng thanh toán: <b data-el="total">0</b> ₫</p>
+        <div class="row">
+          <label class="f"><span>Thanh toán *</span><select name="pay">${accOpts(accPayOpts(dir), '')}</select></label>
+          <label class="f" data-el="paydate"><span>Ngày thanh toán</span><input type="date" name="payDate" value="${accIso(base.date)}"></label>
+        </div>
+        <div class="acc-store">
+          <div class="small"><b>Lưu hồ sơ</b> <span class="muted">— như “Lưu tài liệu”</span></div>
+          <label class="f"><span>Tên gợi nhớ</span><input type="text" name="docName" maxlength="80" placeholder="mặc định: tên ${party}"></label>
+          <div class="small muted" style="margin-bottom:6px">Tag</div>
+          <div data-el="tags"></div>
+          <div class="dv-preview"><div class="small muted">Tên file · thư mục</div><code data-el="fname"></code></div>
+        </div>
+        <details class="small" data-el="more"><summary>Đối tác, số hoá đơn, loại chi phí <span class="muted">(không bắt buộc)</span></summary>
+          <div class="row">
+            <label class="f"><span>Tên ${party}</span><input type="text" name="partyName" list="acc-photo-names" autocomplete="off"></label>
+            <label class="f"><span>MST ${party}</span><input type="text" name="partyTaxCode" autocomplete="off"></label>
+          </div>
+          <datalist id="acc-photo-names">${known.map(([n, t]) => `<option value="${esc(n)}">${esc(t || '')}</option>`).join('')}</datalist>
+          <div class="row">
+            <label class="f"><span>Ký hiệu</span><input type="text" name="series" placeholder="1C26TAA"></label>
+            <label class="f"><span>Số hoá đơn</span><input type="text" name="number"></label>
+          </div>
+          <label class="f" data-show="expense"><span>Loại chi phí</span><select name="expenseType">${accOpts(C.EXPENSE_CATEGORIES.map((x) => [x.id, `${x.label} (${x.account})`]), base.expenseType || 'khac')}</select></label>
+          <label class="f"><span>Ghi chú / diễn giải</span><input type="text" name="note" maxlength="200"></label>
+        </details>
+        <div data-el="warn"></div>
+        <ol class="acc-steps small muted"><li>Lưu hồ sơ PDF vào kho tài liệu</li><li>Ghi sổ + Nhật ký giao dịch (kèm link hồ sơ)</li><li>Hạch toán lên bảng cân đối, kết quả kinh doanh, tờ khai thuế</li></ol>
+        <div class="form-foot acc-photo-foot">
+          <button class="btn" type="button" data-act="later" title="Lưu hồ sơ, đánh dấu “chờ xử lý” — chưa vào bút toán">Lưu ảnh, nhập số tiền sau</button>
+          <button class="btn primary" type="submit">Lưu &amp; ghi sổ</button>
+        </div>
+      </form>
+    </div></div>`,
+    { wide: true }
+  );
+  const el = (n) => $(`[data-el=${n}]`, m.el);
+  const form = el('inv');
+
+  // ---------- trang hoá đơn (khối dùng chung với Lưu tài liệu) + xem trước trang 1 ----------
+  const pk = accPagesView(el('pages'), el('view'), () => {
+    const first = $('input[data-r=gross]', form);
+    if (first && !first.value) first.focus();
+  });
+
+  // ---------- lưu hồ sơ: tên gợi nhớ + tag (khối dùng chung) → xem trước tên file / thư mục ----------
+  const docMeta = () => accDocMeta({ date: accYmd(form.date.value) || accToday(), partyName: form.partyName.value.trim(), note: form.note.value.trim() }, { docName: form.docName.value.trim(), tag: tags.value });
+  const renderName = () => {
+    try {
+      const meta = docMeta();
+      el('fname').textContent = `${C.folderPath(meta).join(' / ')} / ${C.buildFileName(meta)}`;
+    } catch {
+      el('fname').textContent = '—';
+    }
+  };
+  const tags = docTagPicker(el('tags'), { category: 'hop_dong_va_hoa_don', connected: !a.ctx.local, onChange: renderName });
+  for (const n of ['date', 'docName', 'partyName', 'note']) form[n].addEventListener('input', renderName);
+
+  // ---------- số tiền: 1 dòng mặc định, "＋ Thêm thuế suất" cho hoá đơn nhiều thuế suất ----------
+  const ratesBox = el('rates');
+  const addRate = (rate = '10') => {
+    const row = document.createElement('div');
+    row.className = 'row3 acc-rate-row';
+    row.innerHTML = `<label class="f"><span>Số tiền (đã gồm VAT) *</span>${accMoneyInput('', 0, 'data-r="gross"')}</label>
+      <label class="f"><span>Thuế suất *</span><select data-r="rate">${accOpts(ACC_RATES, rate)}</select></label>
+      <label class="f"><span>Tiền thuế</span>${accMoneyInput('', 0, 'data-r="vat"')}</label>
+      ${ratesBox.children.length ? '<button class="btn sm ghost" type="button" data-r="del" title="Bỏ dòng thuế suất này">✕</button>' : ''}`;
+    ratesBox.appendChild(row);
+    accBindMoney(row);
+    // Tiền thuế tự tách từ số tiền đã gồm VAT; sửa tay được (lệch làm tròn) — đổi số tiền / thuế suất thì tính lại.
+    const gross = $('[data-r=gross]', row);
+    const vat = $('[data-r=vat]', row);
+    const sel = $('[data-r=rate]', row);
+    const auto = () => {
+      vat.value = C.formatVnd(accVatIn(accNum(gross.value), sel.value)) || '0';
+      recalc();
+    };
+    gross.addEventListener('input', auto);
+    sel.addEventListener('change', auto);
+    vat.addEventListener('input', recalc);
+    const del = $('[data-r=del]', row);
+    if (del) del.onclick = () => { row.remove(); recalc(); };
+    return row;
+  };
+  const readRates = () =>
+    $$('.acc-rate-row', ratesBox).map((row) => {
+      const vat = accNum($('[data-r=vat]', row).value);
+      return { net: accNum($('[data-r=gross]', row).value) - vat, rate: $('[data-r=rate]', row).value, vat };
+    });
+  function recalc() {
+    el('total').textContent = accMoney(readRates().reduce((s, r) => s + r.net + r.vat, 0));
+  }
+  addRate(base.rate || '10');
+  $('[data-act=add-rate]', m.el).onclick = () => addRate(readRates().some((r) => r.rate === '10') ? '8' : '10');
+  el('rates').insertAdjacentHTML('beforebegin', `<p class="small muted">Thuế suất mặc định ${accDefaultVat(book.company)}% — đổi ở Thiết lập.</p>`);
+
+  const showSub = () => $$('[data-show]', form).forEach((x) => x.classList.toggle('hidden', x.dataset.show !== form.category.value));
+  form.category.addEventListener('change', showSub);
+  showSub();
+  const showPayDate = () => el('paydate').classList.toggle('hidden', !form.pay.value);
+  form.pay.addEventListener('change', showPayDate);
+  showPayDate();
+  form.date.addEventListener('change', () => {
+    if (!form.pay.value) form.payDate.value = form.date.value;
+    renderName();
+  });
+  // Gợi ý từ các hoá đơn trước: chọn tên → điền MST, gợi ý phân loại như lần trước.
+  form.partyName.addEventListener('change', () => {
+    const hit = known.find(([n]) => n === form.partyName.value.trim());
+    if (hit && hit[1] && !form.partyTaxCode.value) form.partyTaxCode.value = hit[1];
+    const s = accSuggest(book, dir, form.partyTaxCode.value.trim(), form.partyName.value.trim(), false);
+    form.category.value = s.category;
+    if (s.expenseType) form.expenseType.value = s.expenseType;
+    showSub();
+  });
+  renderName();
+
+  // ---------- lưu ----------
+  const draftOf = (status) => {
+    const rs = readRates().filter((r) => r.net || r.vat);
+    const net = rs.reduce((s, r) => s + r.net, 0);
+    const vat = rs.reduce((s, r) => s + r.vat, 0);
+    const rates = [...new Set(rs.map((r) => r.rate))];
+    const cat = form.category.value;
+    const d = accDraft(book, dir, {
+      series: form.series.value.trim(),
+      number: form.number.value.trim(),
+      date: accYmd(form.date.value) || accToday(),
+      partyName: form.partyName.value.trim(),
+      partyTaxCode: form.partyTaxCode.value.trim(),
+      category: cat,
+      expenseType: cat === 'expense' ? form.expenseType.value : undefined,
+      net,
+      vat,
+      total: net + vat,
+      rate: rates.length > 1 ? 'multi' : rates[0] || '10',
+      // Nhiều thuế suất: mỗi thuế suất 1 dòng tổng (SL 0 → không vào kho) để tách đúng trên tờ khai GTGT.
+      lines: rates.length > 1 ? rs.map((r) => ({ name: `Tiền hàng thuế suất ${(ACC_RATES.find(([k]) => k === r.rate) || [, r.rate])[1]}`, unit: '', qty: 0, price: 0, net: r.net, rate: r.rate, vat: r.vat })) : [],
+      note: form.note.value.trim() || undefined,
+      status,
+    });
+    d.pay = status === 'ok' ? form.pay.value : '';
+    d.payDate = accYmd(form.payDate.value) || d.date;
+    d.docName = form.docName.value.trim();
+    d.tag = tags.value;
+    return d;
+  };
+  const save = (button, status) =>
+    busy(button, async () => {
+      const label = button.textContent;
+      try {
+        if (!pk.hasContent()) return toast('Chọn hoặc dán ảnh / PDF hoá đơn trước.', 'error');
+        const d = draftOf(status);
+        const lockMsg = accLockedMsg(book, d.date);
+        if (lockMsg) return toast(lockMsg, 'error');
+        if (status === 'ok') {
+          if (!d.net && !d.vat) return toast('Nhập số tiền (đã gồm VAT) để ghi sổ — hoặc bấm “Lưu ảnh, nhập số tiền sau”.', 'error');
+          if (d.net < 0) return toast('Tiền thuế lớn hơn số tiền — kiểm tra lại.', 'error');
+          const p = accDraftProblems(book, d);
+          if (p.error) return toast(`Chưa ghi sổ được: ${p.error}.`, 'error');
+          const warn = el('warn');
+          if (p.warnings.length && !warn.dataset.shown) {
+            warn.dataset.shown = '1';
+            warn.innerHTML = `<div class="banner warn small">${p.warnings.map((w) => `⚠ ${esc(w)}`).join('<br>')}<br>Bấm “Lưu &amp; ghi sổ” lần nữa để vẫn ghi.</div>`;
+            return;
+          }
+        }
+        button.textContent = 'Đang ghép PDF…';
+        const { blob } = await pk.toPdf({ onProgress: (i, n) => (button.textContent = `Đang ghép trang ${i}/${n}…`) });
+        d.pdf = new File([blob], 'hoa_don.pdf', { type: 'application/pdf' });
+        await accSaveDrafts(a, [d], (t) => (button.textContent = t));
+        toast(status === 'ok' ? `Đã lưu hồ sơ và ghi hoá đơn ${C.invoiceLabel(d)} — ${accMoney(d.total)} ₫ vào sổ.` : 'Đã lưu hồ sơ hoá đơn — “chờ xử lý”, nhập số tiền sau.', 'ok');
+        pk.dispose();
+        m.close();
+        route();
+      } finally {
+        button.textContent = label;
+      }
+    });
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save($('button[type=submit]', form), 'ok');
+  };
+  $('[data-act=later]', m.el).onclick = (e) => save(e.currentTarget, 'pending');
 }
 
 // ---------- nhập XML ----------
@@ -461,10 +731,10 @@ function accInvoiceForm(a, dir, existing) {
   const m = modal(
     existing ? `${existing.status === 'pending' ? 'Xử lý' : 'Sửa'} hoá đơn ${C.invoiceLabel(existing)}` : `Nhập tay hoá đơn ${dir === 'in' ? 'đầu vào' : 'đầu ra'}`,
     `<form data-el="inv">
-      ${existing && existing.status === 'pending' ? `<div class="banner small">Hoá đơn chụp từ điện thoại, chờ kế toán nhập số liệu. ${existing.pdfUrl ? `<a href="${esc(existing.pdfUrl)}" target="_blank" rel="noopener">Xem ảnh / PDF</a>` : ''}</div>` : ''}
+      ${existing && existing.status === 'pending' ? `<div class="banner small">Hoá đơn đã lưu ảnh / PDF, chờ kế toán nhập số liệu — nhập tiền hàng, thuế suất rồi lưu để vào sổ. ${existing.pdfUrl ? `<a href="${esc(existing.pdfUrl)}" target="_blank" rel="noopener">Xem ảnh / PDF</a>` : ''}</div>` : ''}
       <div class="row3">
         <label class="f"><span>Ký hiệu</span><input type="text" name="series" value="${esc(d.series)}" placeholder="1C26TAA"></label>
-        <label class="f"><span>Số hoá đơn</span><input type="text" name="number" required value="${esc(d.number)}"></label>
+        <label class="f"><span>Số hoá đơn</span><input type="text" name="number" value="${esc(d.number)}"></label>
         <label class="f"><span>Ngày hoá đơn</span><input type="date" name="date" required value="${accIso(d.date)}"></label>
       </div>
       <div class="row">
@@ -635,7 +905,7 @@ function accInvoiceForm(a, dir, existing) {
         if (file) {
           let blob = file;
           if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) blob = await C.imagesToPdf([{ blob: file, name: file.name }]);
-          inv.pdfUrl = (await C.uploadInvoiceFile(a.ctx.drive, a.ctx.rootId, inv, blob, 'pdf')).webViewLink;
+          inv.pdfUrl = await accStoreDoc(a, inv, next, blob, 'pdf');
         }
         await a.ctx.acc.updateInvoice(a.sid, inv);
         // TSCĐ / trả trước chưa có → tạo từ hoá đơn vừa sửa
@@ -892,4 +1162,127 @@ async function viewAccOther(root, params, query) {
   };
   $$('[data-f]', body).forEach((el) => el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', render));
   render();
+}
+
+// ---------- chế độ đơn giản: ＋ Thu / ＋ Chi ----------
+// Mỗi lựa chọn ghi vào đúng chỗ trong sổ kế toán, để bật chế độ đầy đủ là có ngay bút toán / báo cáo:
+// có hoá đơn → hoá đơn vào / ra + thanh toán ngay; còn lại → Thu chi khác. Logic ở engine (cashbook.ts), dùng chung với app điện thoại.
+function accSimpleTxModal(a, flow) {
+  const C = DocVault;
+  const book = a.book;
+  const dir = flow === 'Chi' ? 'in' : 'out';
+  const m = modal(
+    flow === 'Chi' ? 'Thêm khoản chi' : 'Thêm khoản thu',
+    `<div class="acc-photo"><div class="acc-photo-grid">
+      <section>
+        <div data-el="pages"></div>
+        <div class="acc-photo-view hidden" data-el="view"></div>
+      </section>
+      <form data-el="tx">
+        <label class="f"><span>Loại *</span><select name="kind">${accOpts(C.CASH_KINDS[flow], 'inv')}</select></label>
+        <div class="row">
+          <label class="f"><span>Ngày *</span><input type="date" name="date" required value="${accIso(accToday())}"></label>
+          <label class="f"><span data-el="amtlabel">Số tiền *</span>${accMoneyInput('amount', 0, 'required')}</label>
+        </div>
+        <label class="f"><span>Nội dung *</span><input type="text" name="memo" maxlength="200" required placeholder="${flow === 'Chi' ? 'VD: mua văn phòng phẩm' : 'VD: thu tiền dịch vụ tháng 12'}"></label>
+        <div class="row">
+          <label class="f"><span>${flow === 'Chi' ? 'Trả cho' : 'Nhận từ'}</span><input type="text" name="party" maxlength="120" placeholder="không bắt buộc"></label>
+          <label class="f"><span>${flow === 'Chi' ? 'Trả bằng' : 'Nhận bằng'}</span><select name="cash">${accOpts(C.CASH_ACCOUNTS, '1121')}</select></label>
+        </div>
+        <div data-show="inv"><label class="f"><span>Thuế GTGT trong hoá đơn <span class="muted">(mặc định ở Thiết lập)</span></span><select name="vat">${accOpts(C.CASH_VAT_RATES, accDefaultVat(book.company))}</select></label>
+          <p class="small muted" data-el="split"></p></div>
+        <div class="acc-store">
+          <div class="small"><b>Lưu hồ sơ</b> <span class="muted">— như “Lưu tài liệu”</span></div>
+          <label class="f"><span>Tên gợi nhớ</span><input type="text" name="docName" maxlength="80" placeholder="mặc định: nội dung"></label>
+          <div class="small muted" style="margin-bottom:6px">Tag</div>
+          <div data-el="tags"></div>
+          <div class="dv-preview"><div class="small muted">Tên file · thư mục</div><code data-el="fname"></code></div>
+        </div>
+        <div class="form-foot"><button class="btn primary" type="submit">Lưu</button></div>
+      </form>
+    </div></div>`,
+    { wide: true }
+  );
+  const el = (n) => $(`[data-el=${n}]`, m.el);
+  const form = el('tx');
+  accBindMoney(form);
+  const pk = accPagesView(el('pages'), el('view'), () => {
+    if (!form.amount.value || form.amount.value === '0') form.amount.focus();
+  });
+  const isInv = () => form.kind.value === 'inv';
+  const inputOf = () => ({
+    id: C.newId(),
+    flow,
+    kind: form.kind.value,
+    date: accYmd(form.date.value) || accToday(),
+    amount: accNum(form.amount.value),
+    memo: form.memo.value.trim(),
+    party: form.party.value.trim(),
+    cashAccount: form.cash.value,
+    vatRate: form.vat.value,
+  });
+  const metaOf = (input = inputOf()) => C.cashDocMeta(input, { tag: tags.value, docName: form.docName.value });
+  const renderName = () => {
+    try {
+      const meta = metaOf();
+      el('fname').textContent = `${C.folderPath(meta).join(' / ')} / ${C.buildFileName(meta)}`;
+    } catch {
+      el('fname').textContent = '—';
+    }
+  };
+  const tags = docTagPicker(el('tags'), { category: 'hop_dong_va_hoa_don', connected: !a.ctx.local, onChange: renderName });
+  // Số tiền nhập vào đã gồm VAT: hiện phần tách tiền hàng + thuế ngay dưới.
+  const showSplit = () => {
+    const amount = accNum(form.amount.value);
+    const vat = accVatIn(amount, form.vat.value);
+    el('split').textContent = amount && vat ? `= tiền hàng ${accMoney(amount - vat)} ₫ + VAT ${accMoney(vat)} ₫` : '';
+  };
+  const showSub = () => {
+    $$('[data-show]', form).forEach((x) => x.classList.toggle('hidden', x.dataset.show !== (isInv() ? 'inv' : 'other')));
+    el('amtlabel').textContent = isInv() ? 'Số tiền (đã gồm VAT) *' : 'Số tiền *';
+    showSplit();
+    renderName();
+  };
+  form.kind.addEventListener('change', showSub);
+  form.amount.addEventListener('input', showSplit);
+  form.vat.addEventListener('change', showSplit);
+  for (const n of ['date', 'docName', 'memo', 'party']) form[n].addEventListener('input', renderName);
+  showSub();
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', form);
+    busy(btn, async () => {
+      const input = inputOf();
+      if (isInv()) Object.assign(input, accSuggest(book, dir, '', input.party, false)); // phân loại như lần trước với đối tác này
+      try {
+        C.cashTxRecords(book.company, input); // kiểm tra trước khi tải file
+      } catch (err) {
+        return toast(err.message, 'error');
+      }
+      const lm = accLockedMsg(book, input.date);
+      if (lm) return toast(lm, 'error');
+      if (!pk.hasContent() && !confirm('Lưu khoản này không kèm ảnh / PDF chứng từ?')) return;
+      const label = btn.textContent;
+      const amount = input.amount;
+      try {
+        let pdf = null;
+        if (pk.hasContent()) {
+          btn.textContent = 'Đang ghép PDF…';
+          pdf = (await pk.toPdf({ onProgress: (i, n) => (btn.textContent = `Đang ghép trang ${i}/${n}…`) })).blob;
+          btn.textContent = 'Đang lưu hồ sơ…';
+          input.docUrl = await accStoreFile(a, metaOf(input), pdf, 'pdf', { description: `Thu chi · ${flow} — ${input.memo}`, props: { ketoan_tc: input.id } });
+        }
+        btn.textContent = 'Đang ghi sổ…';
+        await C.appendCashTx(a.ctx.acc, a.sid, book.company, input);
+        accDirty();
+        toast(`Đã ghi khoản ${flow === 'Chi' ? 'chi' : 'thu'} ${accMoney(amount)} ₫${pdf ? ' và lưu hồ sơ' : ''}.`, 'ok');
+        pk.dispose();
+        m.close();
+        route();
+      } finally {
+        btn.textContent = label;
+      }
+    }).catch((err) => toast(err.message, 'error'));
+  };
 }

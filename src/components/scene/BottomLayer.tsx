@@ -2,8 +2,8 @@ import { Edges, Html } from "@react-three/drei";
 import Platform from "./Platform";
 
 const SLABS = [
-  { id: "data", label: "DATA", x: -3.2, icons: "data" as const },
-  { id: "models", label: "MODELS", x: 3.2, icons: "models" as const },
+  { id: "data", label: "DỮ LIỆU", x: -3.2, icons: "data" as const },
+  { id: "models", label: "MÔ HÌNH", x: 3.2, icons: "models" as const },
 ];
 
 export default function BottomLayer() {

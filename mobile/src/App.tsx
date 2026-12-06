@@ -13,21 +13,18 @@ import Tags from './pages/Tags';
 import Done from './pages/Done';
 import Settings from './pages/Settings';
 import Onboard from './pages/Onboard';
-import LedgerSetup from './pages/LedgerSetup';
-import AccountList from './pages/AccountList';
-import AccountNew from './pages/AccountNew';
-import AccountDetail from './pages/AccountDetail';
-import TransactionNew from './pages/TransactionNew';
+import CashBook from './pages/CashBook';
+import CashTxNew from './pages/CashTxNew';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { goBack, runInterceptors } from './lib/back';
 import { useAutoDrain } from './hooks/useOfflineQueue';
 import { useLedgerAutoDrain } from './lib/ledger';
+import { useCashbookAutoDrain } from './lib/cashbook';
 
 const HOME = '/pdf';
 const ROOT_PATHS = new Set([HOME, '/onboard']);
-/** Trang gốc của các tab khác "Ảnh → PDF" (trang mặc định): back thì về Ảnh → PDF. Tab Thu chi gồm danh sách TK, trang TK và trang tạo sổ. */
-const isTabRoot = (p: string) =>
-  p === '/' || p === '/settings' || p === '/ledger' || p === '/ledger/setup' || /^\/ledger\/a\/[^/]+$/.test(p);
+/** Trang gốc của các tab khác "Ảnh → PDF" (trang mặc định): back thì về Ảnh → PDF. */
+const isTabRoot = (p: string) => p === '/' || p === '/settings' || p === '/ledger';
 
 /**
  * Nút back cứng / cử chỉ vuốt back của Android: đi qua cùng logic với nút back trên header.
@@ -62,7 +59,8 @@ export default function App() {
   const [askExit, setAskExit] = useState(false);
   useAndroidBack(() => setAskExit(true));
   useAutoDrain();
-  useLedgerAutoDrain();
+  useLedgerAutoDrain(); // khoản còn kẹt trong hàng đợi của sổ Thu chi cũ
+  useCashbookAutoDrain();
   // #root là vùng cuộn chung của mọi trang (src/index.css): sang trang mới thì về đầu trang.
   const { pathname } = useLocation();
   useEffect(() => {
@@ -86,11 +84,10 @@ export default function App() {
         <Route path="/search" element={<Navigate to="/" replace />} />
         <Route path="/folder" element={<Navigate to="/" replace />} />
         <Route path="/settings" element={guard(<Settings />)} />
-        <Route path="/ledger" element={guard(<AccountList />)} />
-        <Route path="/ledger/setup" element={guard(<LedgerSetup />)} />
-        <Route path="/ledger/new" element={guard(<AccountNew />)} />
-        <Route path="/ledger/a/:id" element={guard(<AccountDetail />)} />
-        <Route path="/ledger/a/:id/new/:kind" element={guard(<TransactionNew />)} />
+        {/* Thu chi: sổ chung với web — PSI_DOCS/So_thu_chi (lib/cashbook.ts) */}
+        <Route path="/ledger" element={guard(<CashBook />)} />
+        <Route path="/ledger/new/:flow" element={guard(<CashTxNew />)} />
+        <Route path="/ledger/*" element={<Navigate to="/ledger" replace />} />
         <Route path="*" element={<Navigate to={onboarded ? HOME : '/onboard'} replace />} />
       </Routes>
       <ConfirmDialog

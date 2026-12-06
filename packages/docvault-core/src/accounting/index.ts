@@ -20,3 +20,5 @@ export * from './reports/statements.ts';
 export * from './templates/index.ts';
 export * from './sheets.ts';
 export * from './flow.ts';
+export * from './txlog.ts';
+export * from './cashbook.ts';

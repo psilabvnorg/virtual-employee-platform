@@ -1,4 +1,5 @@
 // Drive API v3 giả lập trong bộ nhớ, dạng hàm fetch — đủ cho những gì DriveClient dùng.
+import { parseMultipart, parseQ } from '../src/local/model.ts';
 export interface FakeFile {
   id: string;
   name: string;
@@ -15,29 +16,7 @@ export interface FakeFile {
   permissions?: { type: string; role: string; emailAddress?: string }[];
 }
 
-const STR = `'((?:\\\\.|[^'\\\\])*)'`;
-const unq = (s: string) => s.replace(/\\(.)/g, '$1');
-
-type Pred = (f: FakeFile) => boolean;
-/** Bộ phân tích câu truy vấn q (chỉ các mệnh đề app dùng, nối bằng "and"). */
-export function parseQ(q: string): Pred {
-  const preds: Pred[] = [];
-  let rest = q.trim();
-  const clauses: [RegExp, (m: RegExpExecArray) => Pred][] = [
-    [new RegExp(`^appProperties has \\{ key=${STR} and value=${STR} \\}`), (m) => (f) => f.appProperties?.[unq(m[1])] === unq(m[2])],
-    [new RegExp(`^mimeType\\s*(!=|=)\\s*${STR}`), (m) => (f) => (m[1] === '=') === (f.mimeType === unq(m[2]))],
-    [new RegExp(`^name\\s*=\\s*${STR}`), (m) => (f) => f.name === unq(m[1])],
-    [new RegExp(`^${STR} in parents`), (m) => (f) => f.parents.includes(unq(m[1]))],
-    [/^trashed\s*=\s*(true|false)/, (m) => (f) => f.trashed === (m[1] === 'true')],
-  ];
-  while (rest) {
-    const hit = clauses.map(([re, mk]) => [re.exec(rest), mk] as const).find(([m]) => m);
-    if (!hit || !hit[0]) throw new Error(`fake-drive: không hiểu truy vấn: ${rest}`);
-    preds.push(hit[1](hit[0]));
-    rest = rest.slice(hit[0][0].length).replace(/^\s+and\s+/, '').trim();
-  }
-  return (f) => preds.every((p) => p(f));
-}
+export { parseQ };
 
 export function createFakeDrive() {
   const files = new Map<string, FakeFile>();
@@ -75,17 +54,11 @@ export function createFakeDrive() {
       return json(200, view(f));
     }
     if (p === '/upload/drive/v3/files' && method === 'POST') {
-      const ct = new Headers(init.headers).get('content-type') || '';
-      const boundary = /boundary=([^;]+)/.exec(ct)![1];
-      const text = new TextDecoder('latin1').decode(raw);
-      const parts = text.split(`--${boundary}`).slice(1, -1);
-      const metaText = parts[0].split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, '');
-      const meta = JSON.parse(new TextDecoder().decode(Uint8Array.from(metaText, (c) => c.charCodeAt(0))));
-      const media = parts[1].split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, '');
+      const { meta, media } = parseMultipart(raw, new Headers(init.headers).get('content-type') || '');
       const t = now();
       const f: FakeFile = {
         id: `f${++seq}`, name: meta.name, mimeType: meta.mimeType, parents: meta.parents ?? ['root'], trashed: false,
-        appProperties: meta.appProperties, description: meta.description, content: Uint8Array.from(media, (c) => c.charCodeAt(0)), createdTime: t, modifiedTime: t,
+        appProperties: meta.appProperties, description: meta.description, content: media, createdTime: t, modifiedTime: t,
       };
       files.set(f.id, f);
       return json(200, view(f));

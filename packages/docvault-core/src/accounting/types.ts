@@ -57,6 +57,8 @@ export interface CompanySettings {
   parValue: number;
   /** Thuế suất TNDN, mặc định 0.2 */
   citRate: number;
+  /** Thuế suất GTGT điền sẵn khi nhập hoá đơn: '10' | '8' (… hoặc mã ACC_RATES khác) */
+  defaultVat: string;
   /** Kỳ đã khoá tới hết ngày này (yyyymmdd), rỗng = chưa khoá */
   lockedThrough: string;
   /** Bộ mẫu biểu đang dùng, ví dụ "tt133" hoặc "tt133-v2" */
@@ -336,6 +338,7 @@ export function defaultCompany(c: Partial<CompanySettings> = {}): CompanySetting
     fiscalStartMonth: 1,
     parValue: 10_000,
     citRate: 0.2,
+    defaultVat: '10',
     lockedThrough: '',
     templateSet: '',
     expenseMap: {},

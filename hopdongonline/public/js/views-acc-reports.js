@@ -142,7 +142,7 @@ async function viewAccReports(root, params, query) {
       for (const rep of [fs.balance, fs.income, fs.cashflow]) values.push(...C.reportValues(rep), []);
       await a.ctx.acc.writeSnapshot(a.sid, accSheetTitle(per.label), values);
       await a.ctx.acc.log(a.sid, 'Chốt báo cáo', `${per.label} — ${file.name}`);
-      toast('Đã lưu bản chốt: file Excel trên Drive (Ke_toan/<năm>/Bao_cao) và tab ' + accSheetTitle(per.label) + ' trong Google Sheets.', 'ok');
+      toast(a.ctx.local ? `Đã lưu bản chốt: file Excel trong thư mục Ke_toan/<năm>/Bao_cao và tab ${accSheetTitle(per.label)} trong So_ke_toan.xlsx.` : 'Đã lưu bản chốt: file Excel trên Drive (Ke_toan/<năm>/Bao_cao) và tab ' + accSheetTitle(per.label) + ' trong Google Sheets.', 'ok');
       route();
     }).finally(() => {
       btn.textContent = 'Lưu bản chốt lên Drive';

@@ -1,11 +1,10 @@
 import { Html } from "@react-three/drei";
-import { useAppStore } from "../../store/useAppStore";
 import { DEPARTMENT_BY_ID } from "../../data/departments";
+import type { DepartmentId } from "../../types";
 
-export default function AssetCard() {
-  const { selectedDepartmentId } = useAppStore();
-  const dept =
-    selectedDepartmentId != null ? DEPARTMENT_BY_ID[selectedDepartmentId] : null;
+// Thẻ demo (dữ liệu giả) — đang ẩn khỏi sơ đồ, giữ để dùng lại.
+export default function AssetCard({ departmentId }: { departmentId?: DepartmentId | null }) {
+  const dept = departmentId != null ? DEPARTMENT_BY_ID[departmentId] : null;
 
   // Anchor the card just above the ontology plate, on the left side.
   return (

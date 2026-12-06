@@ -32,6 +32,7 @@ async function viewLedger(root, params) {
   root.innerHTML = `<div class="page-h"><div><h1>Thu chi</h1>
     <div class="sub">Theo dõi số dư từng tài khoản. Mỗi khoản thu/chi được ghi vào file Google Sheets trên Drive của bạn, kèm ảnh hoá đơn PDF — dùng chung với app Doc Vault.</div></div>
     <div class="actions" data-el="head-actions"></div></div>
+    ${HDO.embed === 'acc' ? accNavHtml('ledger') : ''}
     <div data-el="body"><div class="card muted">Đang tải…</div></div>`;
   const body = $('[data-el=body]', root);
   const headActions = $('[data-el=head-actions]', root);

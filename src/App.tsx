@@ -2,24 +2,35 @@ import BrandStrip from "./components/BrandStrip";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import DetailPanel from "./components/DetailPanel";
+import AppFrame from "./components/AppFrame";
+import GuidePage from "./components/GuidePage";
 import Scene from "./components/scene/Scene";
+import { moduleEdges, visibleModules } from "./data/modules";
 import { useAppStore } from "./store/useAppStore";
 
 export default function App() {
   const panelOpen = useAppStore((s) => s.panelOpen);
+  const view = useAppStore((s) => s.view);
+  const onMap = view === "map";
 
   return (
     <div className="h-full w-full flex bg-bg text-ink">
-      <BrandStrip />
+      {/* Đang mở app: bỏ dải logo dọc, menu thu gọn (logo nằm ở đầu dải icon) để chỉ còn menu của app. */}
+      {onMap && <BrandStrip />}
       <Sidebar />
       <main className="flex-1 flex flex-col min-w-0">
         <TopBar />
         <div className="flex-1 flex min-h-0">
           <div className="flex-1 relative dot-grid">
-            <Scene />
-            <SceneOverlay />
+            {/* Sơ đồ giữ mount (ẩn khi mở app) để quay lại không dựng lại canvas. */}
+            <div className="absolute inset-0" style={{ display: onMap ? "block" : "none" }}>
+              <Scene />
+              <SceneOverlay />
+            </div>
+            <AppFrame />
+            {view === "guide" && <GuidePage />}
           </div>
-          {panelOpen && <DetailPanel />}
+          {onMap && panelOpen && <DetailPanel />}
         </div>
       </main>
     </div>
@@ -27,26 +38,25 @@ export default function App() {
 }
 
 function SceneOverlay() {
+  const nodes = visibleModules().length;
+  const edges = moduleEdges().length;
   return (
-    <>
-      {/* corner ticks / hud */}
-      <div className="pointer-events-none absolute inset-0">
-        <CornerTicks />
-        <div className="absolute top-3 left-4 text-[10px] font-mono tracking-[0.22em] text-black/45">
-          VIEW · ISOMETRIC · 30°
-        </div>
-        <div className="absolute top-3 right-4 text-[10px] font-mono tracking-[0.22em] text-black/45 flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse-soft" />
-          STREAM · 1.0×
-        </div>
-        <div className="absolute bottom-3 left-4 text-[10px] font-mono text-black/45">
-          drag to orbit · click a department to inspect
-        </div>
-        <div className="absolute bottom-3 right-4 text-[10px] font-mono text-black/45 tracking-[0.18em]">
-          ONTOLOGY GRAPH · 9 NODES · 12 EDGES
-        </div>
+    <div className="pointer-events-none absolute inset-0">
+      <CornerTicks />
+      <div className="absolute top-3 left-4 text-[10px] font-mono tracking-[0.22em] text-black/45">
+        GÓC NHÌN · ĐẲNG CỰ · 30°
       </div>
-    </>
+      <div className="absolute top-3 right-4 text-[10px] font-mono tracking-[0.22em] text-black/45 flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse-soft" />
+        LUỒNG · 1.0×
+      </div>
+      <div className="absolute bottom-3 left-4 text-[10px] font-mono text-black/45">
+        kéo để xoay · bấm một mục để xem
+      </div>
+      <div className="absolute bottom-3 right-4 text-[10px] font-mono text-black/45 tracking-[0.18em]">
+        ĐỒ THỊ · {nodes} NÚT · {edges} CẠNH
+      </div>
+    </div>
   );
 }
 
