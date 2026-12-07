@@ -10,6 +10,7 @@ import {
   cashTotals,
   cashTxRecords,
   defaultCompany,
+  defaultVatOf,
   ensureCashBook,
   loadConfig,
   accountingSettingsOf,
@@ -80,4 +81,12 @@ test('cashTxRecords từ chối số tiền 0 / thiếu nội dung', () => {
   const company = defaultCompany({});
   assert.throws(() => cashTxRecords(company, { id: 'x', flow: 'Chi', kind: 'chi_phi', date: '20261206', amount: 0, memo: 'a', cashAccount: '1111' }));
   assert.throws(() => cashTxRecords(company, { id: 'x', flow: 'Chi', kind: 'chi_phi', date: '20261206', amount: 10, memo: ' ', cashAccount: '1111' }));
+});
+
+test('thuế suất mặc định 8% khi chưa chỉnh; chỉnh ở Thiết lập thì theo Thiết lập', () => {
+  assert.equal(defaultVatOf(defaultCompany({})), '8');
+  assert.equal(defaultVatOf(null), '8');
+  const base = { id: 'v', flow: 'Chi' as const, kind: 'inv' as const, date: '20261207', amount: 1_080_000, memo: 'x', cashAccount: '1121' };
+  assert.equal(cashTxRecords(defaultCompany({}), base).purchases[0].vat, 80_000);
+  assert.equal(cashTxRecords(defaultCompany({ defaultVat: '10' }), { ...base, amount: 1_100_000 }).purchases[0].vat, 100_000);
 });

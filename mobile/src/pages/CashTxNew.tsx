@@ -7,6 +7,7 @@ import {
   CASH_KINDS,
   CASH_VAT_RATES,
   type CashKind,
+  defaultVatOf,
   formatVnd,
   formatVndInput,
   imagesToPdf,
@@ -40,7 +41,7 @@ export default function CashTxNew() {
   const { t } = useTranslation();
   const lang = useLang();
   const { tags } = useTags('hop_dong_va_hoa_don');
-  const defaultVat = cachedBook()?.company.defaultVat || '10';
+  const defaultVat = defaultVatOf(cachedBook()?.company);
 
   const [kind, setKind] = useState<CashKind>('inv');
   const [amount, setAmount] = useState('');

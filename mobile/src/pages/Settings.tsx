@@ -5,6 +5,9 @@ import { DEFAULT_ROOT_NAME } from 'docvault-core';
 import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogleAuth';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
+import { autoCropEnabled, scannerSupported, setAutoCrop } from '../lib/capture';
+import { cachedBook, online as cashOnline, refreshBook, saveDefaultVat } from '../lib/cashbook';
+import { DEFAULT_VAT_OPTIONS, defaultVatOf } from 'docvault-core';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GoogleIcon } from '../components/GoogleIcon';
 import { APP_VERSION } from '../lib/branding';
@@ -28,6 +31,32 @@ export default function Settings() {
   const [sheetsEnabled, setSheetsEnabled] = useState(() => localStorage.getItem(SHEETS_KEY) === 'true');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [theme, setThemeState] = useState<Theme>(getTheme);
+  const [autoCrop, setAutoCropState] = useState(autoCropEnabled);
+  // Thuế GTGT mặc định của Thu chi: nằm trong sổ chung (web Kế toán → Thiết lập dùng cùng giá trị).
+  const [vat, setVat] = useState(() => defaultVatOf(cachedBook()?.company));
+  const [vatBusy, setVatBusy] = useState(false);
+  const [vatMsg, setVatMsg] = useState('');
+  useEffect(() => {
+    if (!cashOnline()) return;
+    refreshBook()
+      .then((c) => setVat(defaultVatOf(c.company)))
+      .catch(() => {});
+  }, []);
+  async function changeVat(rate: string) {
+    if (rate === vat || vatBusy) return;
+    if (!cashOnline()) return setVatMsg(t('vat_need_online'));
+    setVatBusy(true);
+    setVatMsg('');
+    try {
+      await saveDefaultVat(rate);
+      setVat(rate);
+      setVatMsg(t('vat_saved'));
+    } catch (err) {
+      setVatMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setVatBusy(false);
+    }
+  }
   const { queueCount, drainQueue, draining } = useOfflineQueue();
 
   const { login, logout } = useGoogleAuth(
@@ -136,6 +165,33 @@ export default function Settings() {
         </section>
 
         <section>
+          <p className={sectionLabel}>{t('capture_section')}</p>
+          <div className="bg-surface rounded-2xl p-4">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl" aria-hidden="true">✂️</span>
+              <div className="flex-1 min-w-0">
+                <p className="text-fg font-semibold">{t('auto_crop')}</p>
+                <p className="text-dim text-xs leading-relaxed mt-0.5">{t(autoCrop ? 'auto_crop_on' : 'auto_crop_off')}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoCrop}
+                aria-label={t('auto_crop')}
+                onClick={() => {
+                  setAutoCrop(!autoCrop);
+                  setAutoCropState(!autoCrop);
+                }}
+                className={`relative shrink-0 w-14 h-8 rounded-full transition-colors ${autoCrop ? 'bg-accent' : 'bg-muted'}`}
+              >
+                <span className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${autoCrop ? 'translate-x-6' : ''}`} />
+              </button>
+            </div>
+            {!scannerSupported() && <p className="text-amber-300 text-xs mt-3">{t('auto_crop_unsupported')}</p>}
+          </div>
+        </section>
+
+        <section>
           <p className={sectionLabel}>{t('google_account')}</p>
           {user ? (
             <div className="bg-surface rounded-2xl p-4">
@@ -157,6 +213,30 @@ export default function Settings() {
             </button>
           )}
         </section>
+
+        {user && (
+          <section>
+            <p className={sectionLabel}>{t('cash_title')}</p>
+            <div className="bg-surface rounded-2xl p-4 space-y-2">
+              <p className="text-fg font-semibold">{t('vat_default')}</p>
+              <div className="bg-ink rounded-xl p-1 flex gap-1">
+                {DEFAULT_VAT_OPTIONS.map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={vat === k}
+                    disabled={vatBusy}
+                    onClick={() => changeVat(k)}
+                    className={`flex-1 min-h-[44px] rounded-lg text-sm font-semibold transition-colors disabled:opacity-60 ${vat === k ? 'bg-accent text-on-accent' : 'text-dim'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-dim text-xs leading-relaxed">{vatMsg || t('vat_default_hint')}</p>
+            </div>
+          </section>
+        )}
 
         {user && (
           <section>

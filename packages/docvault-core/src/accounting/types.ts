@@ -34,6 +34,14 @@ export interface JournalEntry {
 export type EntityType = 'tnhh' | 'cp';
 export type CompanyStatus = 'new' | 'existing';
 
+/** Thuế suất GTGT mặc định khi chưa chỉnh ở Thiết lập. */
+export const DEFAULT_VAT_RATE = '8';
+/** Lựa chọn thuế suất mặc định ở Thiết lập (web và điện thoại). */
+export const DEFAULT_VAT_OPTIONS: readonly (readonly [string, string])[] = [
+  ['8', '8%'],
+  ['10', '10%'],
+];
+
 export interface CompanySettings {
   name: string;
   taxCode: string;
@@ -57,7 +65,7 @@ export interface CompanySettings {
   parValue: number;
   /** Thuế suất TNDN, mặc định 0.2 */
   citRate: number;
-  /** Thuế suất GTGT điền sẵn khi nhập hoá đơn: '10' | '8' (… hoặc mã ACC_RATES khác) */
+  /** Thuế suất GTGT điền sẵn khi nhập hoá đơn / thu chi: '8' (mặc định) | '10' */
   defaultVat: string;
   /** Kỳ đã khoá tới hết ngày này (yyyymmdd), rỗng = chưa khoá */
   lockedThrough: string;
@@ -338,7 +346,7 @@ export function defaultCompany(c: Partial<CompanySettings> = {}): CompanySetting
     fiscalStartMonth: 1,
     parValue: 10_000,
     citRate: 0.2,
-    defaultVat: '10',
+    defaultVat: DEFAULT_VAT_RATE,
     lockedThrough: '',
     templateSet: '',
     expenseMap: {},

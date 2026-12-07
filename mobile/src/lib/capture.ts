@@ -12,7 +12,16 @@ const isCancel = (err: unknown) => /cancel/i.test(err instanceof Error ? err.mes
 
 /** Lần trước máy quét báo không dùng được trên máy này → khỏi thử lại trong phiên. */
 let scannerBroken = false;
-export const scannerAvailable = () => Capacitor.isNativePlatform() && !scannerBroken;
+/** Máy quét có trên thiết bị này không (app native; web / PWA thì không). */
+export const scannerSupported = () => Capacitor.isNativePlatform() && !scannerBroken;
+
+// Cài đặt "Tự cắt trang khi chụp" (Cài đặt → Chụp tài liệu). Mặc định BẬT; tắt thì nút Chụp mở camera thường
+// (giữ nguyên cả ảnh, không cắt nền).
+const AUTO_CROP_KEY = 'doc-vault-auto-crop';
+export const autoCropEnabled = () => localStorage.getItem(AUTO_CROP_KEY) !== 'off';
+export const setAutoCrop = (on: boolean) => (on ? localStorage.removeItem(AUTO_CROP_KEY) : localStorage.setItem(AUTO_CROP_KEY, 'off'));
+
+export const scannerAvailable = () => scannerSupported() && autoCropEnabled();
 
 /**
  * Quét tài liệu: trả về các trang đã cắt nền / làm phẳng ([] nếu người dùng huỷ),
@@ -44,7 +53,7 @@ async function scanPages(): Promise<PageItem[] | null> {
   }
 }
 
-/** Nút "Chụp": máy quét tài liệu (nhiều trang, tự cắt nền); không có thì chụp một ảnh thường. */
+/** Nút "Chụp": máy quét tài liệu (nhiều trang, tự cắt nền) nếu đang bật; tắt / không có thì chụp một ảnh thường. */
 export async function takePages(): Promise<PageItem[]> {
   const scanned = await scanPages();
   if (scanned) return scanned;

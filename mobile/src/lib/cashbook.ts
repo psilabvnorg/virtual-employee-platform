@@ -96,6 +96,19 @@ export async function refreshBook(): Promise<CashCache> {
   return c;
 }
 
+/**
+ * Đổi thuế suất GTGT mặc định (ghi vào thông tin công ty trong sổ chung → web dùng theo, và ngược lại).
+ * Cần có mạng.
+ */
+export async function saveDefaultVat(rate: string): Promise<void> {
+  const s = await resolveCashBook();
+  const acc = getAcc();
+  const company = await acc.readCompany(s.spreadsheetId);
+  await acc.saveCompany(s.spreadsheetId, { ...company, defaultVat: rate });
+  const c = cachedBook();
+  if (c) writeJson(CACHE_KEY, { ...c, company: { ...c.company, defaultVat: rate } });
+}
+
 /** Nội dung đã nhập gần đây (gợi ý khi gõ). */
 export function recentMemos(): string[] {
   return readJson<string[]>(MEMOS_KEY, []);

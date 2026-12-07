@@ -458,7 +458,7 @@ function accPhotoInvoiceModal(a, dir) {
   function recalc() {
     el('total').textContent = accMoney(readRates().reduce((s, r) => s + r.net + r.vat, 0));
   }
-  addRate(base.rate || '10');
+  addRate(base.rate || accDefaultVat(book.company));
   $('[data-act=add-rate]', m.el).onclick = () => addRate(readRates().some((r) => r.rate === '10') ? '8' : '10');
   el('rates').insertAdjacentHTML('beforebegin', `<p class="small muted">Thuế suất mặc định ${accDefaultVat(book.company)}% — đổi ở Thiết lập.</p>`);
 

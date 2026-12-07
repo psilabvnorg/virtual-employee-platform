@@ -328,7 +328,7 @@ const COMPANY_KEYS: [keyof CompanySettings, string, ColType][] = [
   ['fiscalStartMonth', 'Tháng bắt đầu năm tài chính', 'num'],
   ['parValue', 'Mệnh giá cổ phần', 'money'],
   ['citRate', 'Thuế suất TNDN', 'num'],
-  ['defaultVat', 'Thuế suất GTGT mặc định (10 / 8)', 'text'],
+  ['defaultVat', 'Thuế suất GTGT mặc định (8 / 10)', 'text'],
   ['lockedThrough', 'Đã khoá sổ tới ngày', 'date'],
   ['templateSet', 'Bộ mẫu biểu', 'text'],
   ['expenseMap', 'Ánh xạ chi phí → TK', 'json'],

@@ -10,7 +10,7 @@ import { accountingSettingsOf, saveAccountingSettings } from './flow.ts';
 import { postOther, TAB } from './posting.ts';
 import { type AccountingClient, type AccountingSettings, invoiceRow } from './sheets.ts';
 import { transactionLog, type TxLogRow } from './txlog.ts';
-import type { Book, CompanySettings, Invoice, OtherTx, VatRate } from './types.ts';
+import { type Book, type CompanySettings, DEFAULT_VAT_RATE, type Invoice, type OtherTx, type VatRate } from './types.ts';
 
 export const CASHBOOK_FILE_NAME = 'So_thu_chi';
 export const CASHBOOK_SAMPLE_NAME = 'Công ty mẫu (sửa ở Thiết lập)';
@@ -48,8 +48,8 @@ export const CASH_ACCOUNTS: readonly (readonly [string, string])[] = [
   ['1111', 'Tiền mặt'],
 ];
 
-/** Thuế suất GTGT điền sẵn (Thiết lập công ty) — '10' nếu sổ cũ chưa có. */
-export const defaultVatOf = (company: Pick<CompanySettings, 'defaultVat'> | null | undefined): string => String(company?.defaultVat || '10');
+/** Thuế suất GTGT điền sẵn (Thiết lập công ty) — 8% nếu sổ chưa chỉnh. */
+export const defaultVatOf = (company: Pick<CompanySettings, 'defaultVat'> | null | undefined): string => String(company?.defaultVat || DEFAULT_VAT_RATE);
 
 /** Tiền thuế nằm trong số tiền đã gồm VAT. */
 export function vatIncluded(gross: number, rate: string): number {

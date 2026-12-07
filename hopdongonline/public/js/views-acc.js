@@ -766,7 +766,7 @@ function accCompanyFields(c) {
     </div>
     <div class="row">
       <label class="f"><span>Thuế suất TNDN (%)</span><input type="number" name="citRate" min="0" max="50" step="0.5" value="${Math.round((c.citRate ?? 0.2) * 1000) / 10}"></label>
-      <label class="f"><span>Thuế GTGT mặc định khi nhập hoá đơn</span><select name="defaultVat">${accOpts([['10', '10%'], ['8', '8% (giảm thuế)']], accDefaultVat(c))}</select></label>
+      <label class="f"><span>Thuế GTGT mặc định khi nhập hoá đơn</span><select name="defaultVat">${accOpts(DocVault.DEFAULT_VAT_OPTIONS, accDefaultVat(c))}</select></label>
     </div>`;
 }
 
@@ -784,7 +784,7 @@ function accReadCompany(form, base) {
     fiscalStartMonth: Number(fd('fiscalStartMonth')) || 1,
     parValue: accNum(fd('parValue')) || 10000,
     citRate: (Number(fd('citRate')) || 20) / 100,
-    defaultVat: fd('defaultVat') || base.defaultVat || '10',
+    defaultVat: fd('defaultVat') || base.defaultVat || DocVault.DEFAULT_VAT_RATE,
     regime: radio('regime') || base.regime || 'tt133',
     entity: radio('entity') || base.entity || 'tnhh',
     singleMember: !!(form.singleMember && form.singleMember.checked),
