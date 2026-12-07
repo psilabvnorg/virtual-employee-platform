@@ -16,3 +16,6 @@ project(':capacitor-filesystem').projectDir = new File('../../node_modules/@capa
 
 include ':capacitor-share'
 project(':capacitor-share').projectDir = new File('../../node_modules/@capacitor/share/android')
+
+include ':capgo-capacitor-document-scanner'
+project(':capgo-capacitor-document-scanner').projectDir = new File('../../node_modules/@capgo/capacitor-document-scanner/android')

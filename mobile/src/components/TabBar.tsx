@@ -1,8 +1,17 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { runLeaveGuards } from '../lib/back';
 
 type Tab = 'pdf' | 'ledger' | 'folder' | 'settings';
+
+/** Tab sáng theo trang đang mở (kể cả các trang con của tab: chụp → xem lại → tag → xong thuộc tab Thư mục). */
+export function tabOfPath(path: string): Tab {
+  if (path.startsWith('/pdf') || path.startsWith('/compress')) return 'pdf';
+  if (path.startsWith('/ledger')) return 'ledger';
+  if (path.startsWith('/settings')) return 'settings';
+  return 'folder';
+}
 
 const ICONS: Record<Tab, React.ReactNode> = {
   pdf: <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M9 13h6M9 17h4" />,
@@ -11,10 +20,17 @@ const ICONS: Record<Tab, React.ReactNode> = {
   settings: <path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />,
 };
 
-/** Thanh tab dưới cùng: chừa vùng thanh home / thanh điều hướng (.safe-bottom), mỗi nút cao ≥ 48px. */
-export function TabBar({ active }: { active: Tab }) {
+/**
+ * Thanh 4 nút cố định dưới cùng, hiện trên mọi trang (gắn một lần ở App.tsx). Chừa vùng thanh home / thanh điều
+ * hướng (.safe-bottom), mỗi nút cao ≥ 48px. Trang có dữ liệu chưa lưu (ảnh đã chụp, form đang nhập) đăng ký
+ * useBackInterceptor → bấm tab sẽ hỏi trước thay vì bỏ mất dữ liệu.
+ * `active` chỉ còn để tương thích các trang cũ; tab sáng tính theo đường dẫn.
+ */
+export function TabBar(_props: { active?: Tab } = {}) {
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const active = tabOfPath(pathname);
   const tabs: [Tab, string, string][] = [
     ['pdf', '/pdf', t('nav_pdf')],
     ['folder', '/', t('nav_folder')],
@@ -31,7 +47,11 @@ export function TabBar({ active }: { active: Tab }) {
               key={key}
               type="button"
               aria-current={on ? 'page' : undefined}
-              onClick={() => !on && navigate(path, { replace: true })}
+              onClick={() => {
+                if (pathname === path) return;
+                if (runLeaveGuards()) return; // trang đang có dữ liệu chưa lưu: hỏi trước
+                navigate(path, { replace: on });
+              }}
               className={`flex-1 min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-xs font-medium active:bg-fg/5 ${
                 on ? 'text-accent' : 'text-dim'
               }`}

@@ -5,7 +5,6 @@ import { DEFAULT_ROOT_NAME } from 'docvault-core';
 import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogleAuth';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
-import { TabBar } from '../components/TabBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GoogleIcon } from '../components/GoogleIcon';
 import { APP_VERSION } from '../lib/branding';
@@ -276,7 +275,6 @@ export default function Settings() {
         onConfirm={handleDeleteAccount}
         onCancel={() => setShowDeleteConfirm(false)}
       />
-      <TabBar active="settings" />
     </div>
   );
 }

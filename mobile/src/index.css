@@ -77,6 +77,10 @@ body {
   .pb-tabbar {
     padding-bottom: calc(4.5rem + var(--sab));
   }
+  /* Lớp phủ toàn màn hình nhưng chừa thanh tab (thanh tab cao 56px + vùng thanh home / điều hướng). */
+  .bottom-tabbar {
+    bottom: calc(56px + max(var(--sab), 8px));
+  }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }

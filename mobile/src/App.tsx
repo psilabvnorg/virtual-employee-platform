@@ -16,6 +16,7 @@ import Onboard from './pages/Onboard';
 import CashBook from './pages/CashBook';
 import CashTxNew from './pages/CashTxNew';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { TabBar } from './components/TabBar';
 import { goBack, runInterceptors } from './lib/back';
 import { useAutoDrain } from './hooks/useOfflineQueue';
 import { useLedgerAutoDrain } from './lib/ledger';
@@ -90,6 +91,8 @@ export default function App() {
         <Route path="/ledger/*" element={<Navigate to="/ledger" replace />} />
         <Route path="*" element={<Navigate to={onboarded ? HOME : '/onboard'} replace />} />
       </Routes>
+      {/* Thanh 4 nút luôn ở dưới cùng (trừ màn giới thiệu lần đầu) */}
+      {onboarded && pathname !== '/onboard' && <TabBar />}
       <ConfirmDialog
         open={askExit}
         title={t('exit_title')}

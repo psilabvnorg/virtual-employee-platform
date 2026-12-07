@@ -93,7 +93,7 @@ export default function Tags() {
   const selected = draft.type;
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col">
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader
         subtitle={subtitle}
         title={t('tags_title')}
@@ -217,7 +217,7 @@ export default function Tags() {
         </section>
       </div>
 
-      <div className="px-4 pt-3 pb-4 safe-bottom border-t border-fg/5">
+      <div className="px-4 pt-3 pb-4 border-t border-fg/5">
         <button type="button" onClick={() => save({ ...meta, date })} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
           {online && isSignedIn() ? `☁️ ${t('upload_now')}` : `📦 ${t('save_offline_btn')}`}
         </button>

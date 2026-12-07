@@ -21,9 +21,9 @@ export default function DocType() {
   }
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col">
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader subtitle={categoryLabel(draft.category, lang)} title={t('doctype_title')} />
-      <div className="px-4 pt-3 pb-8 safe-bottom space-y-3">
+      <div className="px-4 pt-3 pb-8 space-y-3">
         <StepProgress current={1} />
         <p className="text-sm text-dim">{t('doctype_hint')}</p>
         {draft.carried && (

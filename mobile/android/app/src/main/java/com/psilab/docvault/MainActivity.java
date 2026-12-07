@@ -1,4 +1,4 @@
-package com.psi.docvault;
+package com.psilab.docvault;
 
 import com.getcapacitor.BridgeActivity;
 

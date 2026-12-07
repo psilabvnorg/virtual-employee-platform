@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useBackInterceptor, goBack } from '../lib/back';
-import { pickFromGallery, pickPdf, takePage } from '../lib/capture';
+import { pickFromGallery, pickPdf, takePages } from '../lib/capture';
 import { addPages, hasContent, resetDraft, setPickedPdf, useDraft } from '../lib/draft';
 import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 
@@ -28,7 +28,7 @@ export default function Capture() {
   useBackInterceptor(() => {
     setConfirmDiscard(true);
     return true;
-  }, hasContent(draft) && !confirmDiscard);
+  }, hasContent(draft) && !confirmDiscard, true);
 
   if (!draft.category) return <Navigate to="/" replace />;
 
@@ -47,8 +47,8 @@ export default function Capture() {
   }
 
   const shoot = () => run(async () => {
-    const page = await takePage();
-    if (page) addPages([page]);
+    const pages = await takePages();
+    if (pages.length) addPages(pages);
   });
   const gallery = () => run(async () => addPages(await pickFromGallery()));
   const pdf = () => run(async () => {
@@ -68,7 +68,7 @@ export default function Capture() {
   const last = draft.pages[draft.pages.length - 1];
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col">
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader
         subtitle={subtitle}
         title={t('capture_title')}
@@ -119,7 +119,7 @@ export default function Capture() {
         )}
       </div>
 
-      <div className="px-4 pt-3 pb-4 safe-bottom space-y-3 bg-ink">
+      <div className="px-4 pt-3 pb-4 space-y-3 bg-ink">
         {draft.picked ? (
           <>
             <button type="button" onClick={() => navigate('/tags')} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">

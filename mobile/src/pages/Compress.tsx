@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { COMPRESS_TARGETS, formatBytes } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
-import { TabBar } from '../components/TabBar';
 import { IconTile } from '../components/PdfHeroArt';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { compressFile, compressedName, isPdfFile, pickFiles } from '../lib/compress';
@@ -289,8 +288,6 @@ export default function Compress() {
           </>
         )}
       </div>
-
-      <TabBar active="pdf" />
     </div>
   );
 }

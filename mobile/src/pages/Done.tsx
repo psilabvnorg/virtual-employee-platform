@@ -5,6 +5,7 @@ import { getCategory } from 'docvault-core';
 import { resetDraft, startDraft } from '../lib/draft';
 import { openExternal } from '../lib/labels';
 import { useBackInterceptor } from '../lib/back';
+import { AppHeader } from '../components/AppHeader';
 import type { DoneState } from './Tags';
 
 export default function Done() {
@@ -40,7 +41,8 @@ export default function Done() {
   }
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col safe-top">
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
+      <AppHeader title={t(queued ? 'queued_title' : 'uploaded')} onBack={newDoc} />
       <div className="flex-1 flex flex-col items-center justify-center px-6 gap-4 text-center">
         <span className="text-6xl">{queued ? '📦' : '✅'}</span>
         <h1 className="text-2xl font-bold text-fg">{queued ? t('queued_title') : t('uploaded')}</h1>
@@ -53,7 +55,7 @@ export default function Done() {
         )}
       </div>
 
-      <div className="px-4 pb-4 pt-3 safe-bottom space-y-3">
+      <div className="px-4 pb-4 pt-3 space-y-3">
         {contractSet && meta.docType !== 'hoa_don' && (
           <button type="button" onClick={sameSetInvoice} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
             🧾 {t('continue_invoice')}

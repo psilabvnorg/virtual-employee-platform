@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { imagesToPdf, uniqueName } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
-import { TabBar } from '../components/TabBar';
 import { CameraIcon, GalleryIcon, IconTile, PdfHeroArt } from '../components/PdfHeroArt';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { PdfPreview } from '../components/PdfPreview';
@@ -12,7 +11,7 @@ import { useBackInterceptor } from '../lib/back';
 import { type Crumb, DriveFolderPicker } from '../components/DriveFolderPicker';
 import { getDrive } from '../lib/drive';
 import { openExternal } from '../lib/labels';
-import { pickFromGallery, takePage } from '../lib/capture';
+import { pickFromGallery, takePages } from '../lib/capture';
 import type { PageItem } from '../lib/draft';
 import { saveFiles, savedNoticeKey, shareFiles } from '../lib/share';
 import { setCompressInput } from './Compress';
@@ -21,7 +20,7 @@ import { setCompressInput } from './Compress';
  * Ảnh → PDF: công cụ độc lập, không cần đăng nhập / Drive.
  * Chụp hoặc chọn nhiều ảnh → sắp xếp, xoay, xoá → ghép 1 PDF ngay trên máy → chia sẻ / lưu
  * (bảng chia sẻ của hệ điều hành: Lưu vào Tệp, Zalo, email…).
- * Dùng lại takePage / pickFromGallery (lib/capture) và imagesToPdf (docvault-core).
+ * Dùng lại takePages / pickFromGallery (lib/capture) và imagesToPdf (docvault-core).
  */
 
 // Giữ các trang khi chuyển tab qua lại (không lưu xuống máy).
@@ -93,10 +92,7 @@ export default function PdfTool() {
       setBusy('');
     }
   }
-  const shoot = () => add(async () => {
-    const p = await takePage();
-    return p ? [p] : [];
-  });
+  const shoot = () => add(takePages);
   const move = (i: number, d: -1 | 1) =>
     setPages((p) => {
       const n = [...p];
@@ -218,7 +214,7 @@ export default function PdfTool() {
     const action = 'min-h-[64px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[13px] font-bold active:scale-[0.97] transition-transform';
     return (
       <div className="h-dvh bg-app flex flex-col pb-tabbar overflow-hidden">
-        <AppHeader back={false} subtitle={t('app_name')} title={t('pdf_ready_title')} />
+        <AppHeader subtitle={t('app_name')} title={t('pdf_ready_title')} />
 
         <div className="flex-1 min-h-0 flex flex-col gap-3 px-4 pt-2 pb-3">
           {messages}
@@ -283,14 +279,13 @@ export default function PdfTool() {
         </div>
 
         <DriveFolderPicker open={picking} onCancel={() => setPicking(false)} onPick={saveToDrive} />
-        <TabBar active="pdf" />
       </div>
     );
   }
 
   return (
     <div className="min-h-dvh bg-app flex flex-col pb-tabbar">
-      <AppHeader back={false} subtitle={t('app_name')} title={t('pdf_title')} />
+      <AppHeader subtitle={t('app_name')} title={t('pdf_title')} />
 
       <div className="flex-1 px-4 pt-3 space-y-4">
         {messages}
@@ -411,7 +406,6 @@ export default function PdfTool() {
       </div>
 
       <DriveFolderPicker open={picking} onCancel={() => setPicking(false)} onPick={saveToDrive} />
-      <TabBar active="pdf" />
     </div>
   );
 }

@@ -1,11 +1,56 @@
 // Lấy trang tài liệu từ camera, thư viện ảnh hoặc chọn file PDF có sẵn.
-// Phase sau: thay bằng plugin máy quét tài liệu native (VisionKit trên iOS, ML Kit trên Android)
-// để tự cắt mép và làm phẳng trang.
+// Chụp: máy quét tài liệu của hệ điều hành (iOS: VisionKit, Android: ML Kit Document Scanner — qua
+// @capgo/capacitor-document-scanner) tự nhận khung giấy, cắt bỏ nền, làm phẳng trang chụp nghiêng, chụp nhiều trang.
+// Máy không có máy quét (web / PWA, Android không có Google Play services…) → chụp ảnh thường như trước.
 import { Camera, MediaTypeSelection, type MediaResult } from '@capacitor/camera';
+import { Capacitor } from '@capacitor/core';
+import { DocumentScanner, ResponseType, ScannerMode } from '@capgo/capacitor-document-scanner';
 import { isPdfBytes, readExifDateFromBlob, toYmd } from 'docvault-core';
 import { type PageItem, type PickedPdf, makePage } from './draft';
 
 const isCancel = (err: unknown) => /cancel/i.test(err instanceof Error ? err.message : String(err));
+
+/** Lần trước máy quét báo không dùng được trên máy này → khỏi thử lại trong phiên. */
+let scannerBroken = false;
+export const scannerAvailable = () => Capacitor.isNativePlatform() && !scannerBroken;
+
+/**
+ * Quét tài liệu: trả về các trang đã cắt nền / làm phẳng ([] nếu người dùng huỷ),
+ * hoặc null nếu máy quét không dùng được (gọi chụp thường thay thế).
+ */
+async function scanPages(): Promise<PageItem[] | null> {
+  if (!scannerAvailable()) return null;
+  try {
+    const { scannedImages, status } = await DocumentScanner.scanDocument({
+      croppedImageQuality: 90,
+      letUserAdjustCrop: true,
+      maxNumDocuments: 24,
+      responseType: ResponseType.ImageFilePath,
+      scannerMode: ScannerMode.Full, // Android: thêm lọc ảnh + ML xoá vết bẩn, ngón tay; iOS bỏ qua
+    });
+    if (status === 'cancel' || !scannedImages?.length) return [];
+    const today = toYmd(new Date());
+    const pages: PageItem[] = [];
+    for (const path of scannedImages) {
+      const blob = await (await fetch(Capacitor.convertFileSrc(path))).blob();
+      if (blob.size) pages.push(makePage(blob, today, 'camera'));
+    }
+    return pages;
+  } catch (err) {
+    if (isCancel(err)) return [];
+    console.warn('[scanner] không dùng được, chuyển sang chụp thường:', err);
+    scannerBroken = true;
+    return null;
+  }
+}
+
+/** Nút "Chụp": máy quét tài liệu (nhiều trang, tự cắt nền); không có thì chụp một ảnh thường. */
+export async function takePages(): Promise<PageItem[]> {
+  const scanned = await scanPages();
+  if (scanned) return scanned;
+  const p = await takePage();
+  return p ? [p] : [];
+}
 
 async function blobOf(result: MediaResult): Promise<Blob | null> {
   if (!result.webPath) return null;

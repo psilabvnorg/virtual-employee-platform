@@ -5,20 +5,30 @@ import { useEffect, useRef } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
 type Handler = () => boolean;
-const stack: { fn: { current: Handler } }[] = [];
+const stack: { fn: { current: Handler }; leave: boolean }[] = [];
 
-export function useBackInterceptor(handler: Handler, active = true) {
+/**
+ * @param leave true = chặn cả việc rời trang bằng thanh tab dưới cùng (trang có dữ liệu chưa lưu: hỏi trước khi bỏ).
+ *   false (mặc định) = chỉ áp dụng cho nút back (đóng hộp thoại, lùi một bước trong trang…).
+ */
+export function useBackInterceptor(handler: Handler, active = true, leave = false) {
   const ref = useRef(handler);
   ref.current = handler;
   useEffect(() => {
     if (!active) return;
-    const entry = { fn: ref };
+    const entry = { fn: ref, leave };
     stack.push(entry);
     return () => {
       const i = stack.indexOf(entry);
       if (i >= 0) stack.splice(i, 1);
     };
-  }, [active]);
+  }, [active, leave]);
+}
+
+/** Trước khi rời trang bằng thanh tab: chỉ hỏi ở trang có dữ liệu chưa lưu. true = đã chặn (đang hỏi). */
+export function runLeaveGuards(): boolean {
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i].leave && stack[i].fn.current()) return true;
+  return false;
 }
 
 /** Gọi các handler đã đăng ký; true nếu một handler đã xử lý. */

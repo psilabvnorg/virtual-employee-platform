@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { CATEGORIES, type CategoryId, isCategoryId, labelOf } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
-import { TabBar } from '../components/TabBar';
 import { FolderBrowser } from '../components/FolderBrowser';
 import { StepProgress } from '../components/FlowSteps';
 import { startDraft } from '../lib/draft';
@@ -34,7 +33,7 @@ export default function Home() {
 
   return (
     <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
-      <AppHeader back={false} subtitle={t('app_name')} title={t('home_title')} />
+      <AppHeader subtitle={t('app_name')} title={t('home_title')} />
 
       <section className="px-4 pt-3">
         <h2 className="text-lg font-bold text-fg mb-3">⬆️ {t('upload_to_drive')}</h2>
@@ -73,8 +72,6 @@ export default function Home() {
 
       <div className="mt-5 border-t border-fg/5" />
       <FolderBrowser />
-
-      <TabBar active="folder" />
     </div>
   );
 }

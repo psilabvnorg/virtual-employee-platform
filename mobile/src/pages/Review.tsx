@@ -7,7 +7,7 @@ import { AppHeader } from '../components/AppHeader';
 import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { useBackInterceptor } from '../lib/back';
-import { pickFromGallery, takePage } from '../lib/capture';
+import { pickFromGallery, takePages } from '../lib/capture';
 import { type PageItem, addPages, movePage, removePage, rotatePage, setPdf, useDraft } from '../lib/draft';
 import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 import { useOcr } from '../hooks/useOcr';
@@ -35,9 +35,9 @@ function PagePreview({ page, index, onClose }: { page: PageItem; index: number; 
     return true;
   });
   return (
-    <div className="fixed inset-0 z-40 bg-ink flex flex-col">
+    <div className="fixed inset-x-0 top-0 bottom-tabbar z-40 bg-ink flex flex-col">
       <AppHeader title={t('page_n', { n: index + 1 })} onBack={onClose} />
-      <div className="flex-1 overflow-y-auto px-4 pb-6 safe-bottom">
+      <div className="flex-1 overflow-y-auto px-4 pb-6">
         <img src={page.url} alt="" className="w-full rounded-2xl object-contain max-h-[60vh] bg-surface" style={{ rotate: `${page.rotate}deg` }} />
         <button
           type="button"
@@ -105,7 +105,7 @@ export default function Review() {
   const subtitle = [categoryLabel(draft.category, lang), docTypeLabel(draft.docType, lang)].filter(Boolean).join(' · ');
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col">
+    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader subtitle={subtitle} title={t('review_title')} right={<span className="mr-2 text-sm text-dim">{t('pages', { count: n })}</span>} />
 
       <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
@@ -130,9 +130,9 @@ export default function Review() {
         </ol>
       </div>
 
-      <div className="px-4 pt-3 pb-4 safe-bottom space-y-3 border-t border-fg/5">
+      <div className="px-4 pt-3 pb-4 space-y-3 border-t border-fg/5">
         <div className="flex gap-3">
-          <button type="button" onClick={() => add(async () => { const p = await takePage(); return p ? [p] : []; })} className="flex-1 min-h-[52px] bg-surface text-fg font-semibold rounded-2xl text-sm border border-muted active:opacity-80">
+          <button type="button" onClick={() => add(takePages)} className="flex-1 min-h-[52px] bg-surface text-fg font-semibold rounded-2xl text-sm border border-muted active:opacity-80">
             📷 {t('add_page')}
           </button>
           <button type="button" onClick={() => add(pickFromGallery)} className="flex-1 min-h-[52px] bg-surface text-fg font-semibold rounded-2xl text-sm border border-muted active:opacity-80">

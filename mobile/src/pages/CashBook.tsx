@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { type CashJournalRow, cashTotals, formatVnd } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
-import { TabBar } from '../components/TabBar';
 import { fmtYmd, openExternal } from '../lib/labels';
 import { type CashCache, cachedBook, getSettings, online, refreshBook, removePending, sheetUrl, usePendingCash } from '../lib/cashbook';
 
@@ -81,7 +80,6 @@ export default function CashBook() {
   return (
     <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader
-        back={false}
         subtitle={data?.company.name || t('ledger_title')}
         title={t('cash_title')}
         right={
@@ -167,7 +165,6 @@ export default function CashBook() {
         </div>
         {getSettings() && <p className="text-[11px] text-dim text-center">{t('cash_sync_note')}</p>}
       </div>
-      <TabBar active="ledger" />
     </div>
   );
 }
