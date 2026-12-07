@@ -12,6 +12,7 @@ import {
   defaultCompany,
   defaultVatOf,
   ensureCashBook,
+  resetCashBook,
   loadConfig,
   accountingSettingsOf,
   vatIncluded,
@@ -89,4 +90,39 @@ test('thuế suất mặc định 8% khi chưa chỉnh; chỉnh ở Thiết lậ
   const base = { id: 'v', flow: 'Chi' as const, kind: 'inv' as const, date: '20261207', amount: 1_080_000, memo: 'x', cashAccount: '1121' };
   assert.equal(cashTxRecords(defaultCompany({}), base).purchases[0].vat, 80_000);
   assert.equal(cashTxRecords(defaultCompany({ defaultVat: '10' }), { ...base, amount: 1_100_000 }).purchases[0].vat, 100_000);
+});
+
+test('ensureCashBook: sổ dựng dở (file có trên Drive nhưng chưa có tab — vd. Sheets API lúc đó chưa bật) được dựng lại', async () => {
+  const { drive, acc, root } = await setup();
+  const file = await drive.createFile({
+    name: CASHBOOK_FILE_NAME,
+    mimeType: 'application/vnd.google-apps.spreadsheet',
+    parents: [root.id],
+    appProperties: { docvaultAccounting: '1' },
+  });
+  const s = await ensureCashBook(acc, drive, root.id);
+  assert.equal(s.spreadsheetId, file.id);
+  assert.equal(s.created, false);
+  const company = await acc.readCompany(s.spreadsheetId);
+  assert.equal(defaultVatOf(company), '8');
+  await appendCashTx(acc, s.spreadsheetId, company, { id: 'r1', flow: 'Thu', kind: 'thu_khac', date: '20261207', amount: 500_000, memo: 'Thu', cashAccount: '1111' }, 'mobile');
+  assert.equal(cashJournal(await acc.readBook(s.spreadsheetId)).length, 1);
+});
+
+test('resetCashBook: sổ cũ vào Thùng rác, sổ mới trống, giữ thông tin công ty, máy khác theo file mới', async () => {
+  const { drive, acc, root } = await setup();
+  const a = await ensureCashBook(acc, drive, root.id);
+  const c0 = await acc.readCompany(a.spreadsheetId);
+  await acc.saveCompany(a.spreadsheetId, { ...c0, name: 'Cty ABC', defaultVat: '10' });
+  await appendCashTx(acc, a.spreadsheetId, await acc.readCompany(a.spreadsheetId), { id: 'x1', flow: 'Chi', kind: 'chi_phi', date: '20261207', amount: 200_000, memo: 'Test', cashAccount: '1111' }, 'mobile');
+  const r = await resetCashBook(acc, drive, root.id);
+  assert.equal(r.trashedId, a.spreadsheetId);
+  assert.notEqual(r.spreadsheetId, a.spreadsheetId);
+  assert.equal(await drive.alive(a.spreadsheetId), false);
+  assert.equal(cashJournal(await acc.readBook(r.spreadsheetId)).length, 0);
+  const c1 = await acc.readCompany(r.spreadsheetId);
+  assert.equal(c1.name, 'Cty ABC');
+  assert.equal(defaultVatOf(c1), '10');
+  const b = await ensureCashBook(acc, drive, root.id);
+  assert.equal(b.spreadsheetId, r.spreadsheetId);
 });

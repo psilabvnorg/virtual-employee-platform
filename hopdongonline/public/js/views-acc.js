@@ -363,10 +363,17 @@ async function accOpen(root, tab, { allowNoBook = false } = {}) {
     body.innerHTML = '<div class="card muted">Đang tạo sổ kế toán mẫu…</div>';
     settings = await accAutoCreate(ctx);
   }
+  // Mỗi phiên kiểm tra một lần: sổ dựng dở (file có trên Drive nhưng thiếu tab — vd. lúc tạo Google Sheets API chưa bật) thì dựng lại.
+  if (settings && !ctx.local && ACC.checkedSid !== settings.spreadsheetId) {
+    const made = await DocVault.ensureCashBook(ctx.acc, ctx.drive, ctx.rootId);
+    settings = { spreadsheetId: made.spreadsheetId, folderId: made.folderId, url: made.url };
+    ACC.checkedSid = settings.spreadsheetId;
+  }
   if (!settings && !ctx.local) {
     body.innerHTML = `<div class="card muted">Đang tạo sổ thu chi ${esc(ctx.rootName || 'PSI_DOCS')}/${DocVault.CASHBOOK_FILE_NAME} trên Google Drive…</div>`;
     const made = await DocVault.ensureCashBook(ctx.acc, ctx.drive, ctx.rootId);
     settings = { spreadsheetId: made.spreadsheetId, folderId: made.folderId, url: made.url };
+    ACC.checkedSid = settings.spreadsheetId;
     dv.config = await DocVault.loadConfig(ctx.drive, ctx.rootId);
     accDirty();
   }
@@ -504,6 +511,26 @@ async function viewAccTxLog(root, params, query) {
 }
 
 // ---------- chế độ đơn giản: Nhật ký thu chi (engine: cashJournal — dùng chung với app điện thoại) ----------
+/** Xoá sổ đang dùng (vào Thùng rác — Drive thật: khôi phục được 30 ngày) và tạo sổ mới trống, giữ thông tin công ty. */
+function accResetBook(a, btn) {
+  const where = a.ctx.local ? 'File sổ cũ bị xoá khỏi bộ nhớ trên máy này.' : 'File sổ cũ vào Thùng rác Google Drive (khôi phục được trong 30 ngày). Web và điện thoại sẽ cùng dùng sổ mới.';
+  if (!confirm(`Xoá sổ hiện tại và làm lại sổ mới trống?
+
+${where}
+Thông tin công ty được giữ lại; chứng từ đã lưu không bị xoá.`)) return;
+  busy(btn, async () => {
+    const C = DocVault;
+    await C.resetCashBook(a.ctx.acc, a.ctx.drive, a.ctx.rootId, a.ctx.local ? { name: C.ACCOUNTING_FILE_NAME } : {});
+    const config = await C.loadConfig(a.ctx.drive, a.ctx.rootId);
+    if (!a.ctx.local) dv.config = config;
+    ACC.checkedSid = (C.accountingSettingsOf(config) || {}).spreadsheetId;
+    accDirty();
+    toast(a.ctx.local ? 'Đã tạo sổ mới trống.' : 'Đã tạo sổ mới trống. Sổ cũ nằm trong Thùng rác Google Drive.', 'ok');
+    if (location.hash === '#/acc') route();
+    else location.hash = '#/acc';
+  });
+}
+
 async function viewAccSimpleLog(root, query = {}) {
   const a = await accOpen(root, 'log');
   if (!a) return;
@@ -519,7 +546,8 @@ async function viewAccSimpleLog(root, query = {}) {
       <input type="search" data-f="q" placeholder="Tìm nội dung, đối tác…"></div></div>
     <div class="grid stats" data-el="stats"></div>
     <div class="card"><div class="table-wrap" data-el="list"></div>
-      <p class="small muted">Mỗi dòng cũng được ghi vào tab <b>${C.TAB.txlog}</b> của sổ kèm link hồ sơ. Cần bút toán, báo cáo tài chính, tờ khai thuế? Bật <a href="#/acc/setup">chế độ kế toán đầy đủ</a> — dữ liệu đã ghi dùng tiếp, không nhập lại.</p></div>`;
+      <p class="small muted">Mỗi dòng cũng được ghi vào tab <b>${C.TAB.txlog}</b> của sổ kèm link hồ sơ. Cần bút toán, báo cáo tài chính, tờ khai thuế? Bật <a href="#/acc/setup">chế độ kế toán đầy đủ</a> — dữ liệu đã ghi dùng tiếp, không nhập lại.</p>
+      ${a.canEdit ? '<div class="actions" style="margin-top:8px"><span style="flex:1"></span><button class="btn sm ghost danger" type="button" data-act="reset-book" title="Xoá sổ hiện tại, tạo sổ mới trống">Xoá sổ, làm lại sổ mới</button></div>' : ''}</div>`;
   const list = $('[data-el=list]', a.body);
   const stat = (cls, ic, n, l) => `<div class="stat ${cls}"><div class="ico">${icon(ic)}</div><div><div class="n">${n}</div><div class="l">${l}</div></div></div>`;
   const render = () => {
@@ -549,6 +577,7 @@ async function viewAccSimpleLog(root, query = {}) {
   if (a.canEdit) {
     $('[data-act=thu]', a.body).onclick = () => accSimpleTxModal(a, 'Thu');
     $('[data-act=chi]', a.body).onclick = () => accSimpleTxModal(a, 'Chi');
+    $('[data-act=reset-book]', a.body).onclick = (e) => accResetBook(a, e.target);
     if (query.add === 'thu' || query.add === 'chi') accSimpleTxModal(a, query.add === 'thu' ? 'Thu' : 'Chi');
   }
   render();
@@ -891,6 +920,9 @@ async function viewAccSetup(root) {
           <div class="form-foot" style="align-self:end"><button class="btn acc-w" type="submit">Chia sẻ quyền xem</button></div></div></form>`}
         <div class="card"><h2>Nhật ký sổ</h2><div data-el="log" class="small muted">Đang tải…</div>
           <div class="actions" style="margin-top:10px"><button class="btn sm acc-w" type="button" data-act="setup-tabs" title="Tạo lại các tab còn thiếu, không xoá dữ liệu">Dựng lại tab thiếu</button></div></div>
+        ${a.canEdit ? `<div class="card"><h2>Làm lại sổ mới</h2>
+          <p class="small muted">${a.ctx.local ? 'Xoá sổ hiện tại trên máy này' : 'Chuyển file sổ hiện tại vào Thùng rác Google Drive (khôi phục được trong 30 ngày)'} và tạo sổ mới trống. Giữ thông tin công ty; chứng từ đã lưu không bị xoá.${a.ctx.local ? '' : ' Điện thoại tự chuyển sang sổ mới.'}</p>
+          <div class="actions" style="margin-top:10px"><button class="btn sm danger acc-w" type="button" data-act="reset-book">Xoá sổ, làm lại sổ mới</button></div></div>` : ''}
       </div>
     </div>
     ${c.status === 'existing' ? `<div class="card" id="acc-opening"><h2>Số dư đầu kỳ <span class="muted small">(tại ngày ${accD(C.prevDay(c.startDate || accToday()))})</span></h2>
@@ -959,6 +991,8 @@ async function viewAccSetup(root) {
     accDirty();
     toast('Đã kiểm tra và dựng lại các tab còn thiếu.', 'ok');
   });
+  const resetBtn = $('[data-act=reset-book]', body);
+  if (resetBtn) resetBtn.onclick = (e) => accResetBook(a, e.target);
   a.ctx.acc.readLog(a.sid).then((log) => {
     $('[data-el=log]', body).innerHTML = log.length
       ? `<table class="t"><tbody>${log.slice(-12).reverse().map((l) => `<tr><td class="nowrap">${esc(fmtDateTime(l.at))}</td><td><b>${esc(l.action)}</b> ${esc(l.detail)}<div class="muted">${esc(l.user)}</div></td></tr>`).join('')}</tbody></table>`

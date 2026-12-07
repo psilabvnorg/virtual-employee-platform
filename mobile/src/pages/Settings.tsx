@@ -6,7 +6,7 @@ import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogl
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
 import { autoCropEnabled, scannerSupported, setAutoCrop } from '../lib/capture';
-import { cachedBook, online as cashOnline, refreshBook, saveDefaultVat } from '../lib/cashbook';
+import { cachedBook, online as cashOnline, refreshBook, resetCashbook, saveDefaultVat } from '../lib/cashbook';
 import { DEFAULT_VAT_OPTIONS, defaultVatOf } from 'docvault-core';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GoogleIcon } from '../components/GoogleIcon';
@@ -55,6 +55,25 @@ export default function Settings() {
       setVatMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setVatBusy(false);
+    }
+  }
+  // Làm lại sổ thu chi mới trống (sổ cũ vào Thùng rác Drive).
+  const [showResetCash, setShowResetCash] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMsg, setResetMsg] = useState('');
+  async function doResetCash() {
+    setShowResetCash(false);
+    if (!cashOnline()) return setResetMsg(t('vat_need_online'));
+    setResetBusy(true);
+    setResetMsg('');
+    try {
+      await resetCashbook();
+      setVat(defaultVatOf(cachedBook()?.company));
+      setResetMsg(t('cash_reset_done'));
+    } catch (err) {
+      setResetMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResetBusy(false);
     }
   }
   const { queueCount, drainQueue, draining } = useOfflineQueue();
@@ -234,6 +253,15 @@ export default function Settings() {
                 ))}
               </div>
               <p className="text-dim text-xs leading-relaxed">{vatMsg || t('vat_default_hint')}</p>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => setShowResetCash(true)}
+                className="w-full min-h-[44px] mt-2 rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold active:opacity-70 disabled:opacity-50"
+              >
+                {resetBusy ? t('cash_reset_busy') : t('cash_reset')}
+              </button>
+              {resetMsg && <p className="text-dim text-xs leading-relaxed break-words">{resetMsg}</p>}
             </div>
           </section>
         )}
@@ -346,6 +374,15 @@ export default function Settings() {
         </section>
       </div>
 
+      <ConfirmDialog
+        open={showResetCash}
+        title={t('cash_reset_title')}
+        message={t('cash_reset_warning')}
+        confirmLabel={t('cash_reset_confirm')}
+        danger
+        onConfirm={doResetCash}
+        onCancel={() => setShowResetCash(false)}
+      />
       <ConfirmDialog
         open={showDeleteConfirm}
         title={t('delete_account_title')}

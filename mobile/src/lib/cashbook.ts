@@ -19,6 +19,7 @@ import {
   createAccountingClient,
   defaultVatOf,
   ensureCashBook,
+  resetCashBook,
   ledgerSheetUrl,
   randomId,
 } from 'docvault-core';
@@ -107,6 +108,21 @@ export async function saveDefaultVat(rate: string): Promise<void> {
   await acc.saveCompany(s.spreadsheetId, { ...company, defaultVat: rate });
   const c = cachedBook();
   if (c) writeJson(CACHE_KEY, { ...c, company: { ...c.company, defaultVat: rate } });
+}
+
+/**
+ * Làm lại sổ thu chi mới trống: file sổ cũ vào Thùng rác Google Drive (khôi phục được 30 ngày), tạo file mới,
+ * web và các máy khác tự theo file mới. Xoá luôn các khoản chưa đồng bộ trên máy này. Cần có mạng.
+ */
+export async function resetCashbook(): Promise<void> {
+  if (!online()) throw new Error('offline');
+  const root = await ensureRoot();
+  const s = await resetCashBook(getAcc(), getDrive(), root.id);
+  writeJson(SETTINGS_KEY, { spreadsheetId: s.spreadsheetId, folderId: s.folderId, url: s.url });
+  localStorage.removeItem(CACHE_KEY);
+  await (await getDb()).clear(STORE);
+  notify();
+  await refreshBook().catch(() => undefined);
 }
 
 /** Nội dung đã nhập gần đây (gợi ý khi gõ). */

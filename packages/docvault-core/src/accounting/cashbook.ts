@@ -8,9 +8,9 @@ import { loadConfig } from '../tags.ts';
 import { invoiceProblem } from './build.ts';
 import { accountingSettingsOf, saveAccountingSettings } from './flow.ts';
 import { postOther, TAB } from './posting.ts';
-import { type AccountingClient, type AccountingSettings, invoiceRow } from './sheets.ts';
+import { type AccountingClient, type AccountingSettings, invoiceRow, TABLES } from './sheets.ts';
 import { transactionLog, type TxLogRow } from './txlog.ts';
-import { type Book, type CompanySettings, DEFAULT_VAT_RATE, type Invoice, type OtherTx, type VatRate } from './types.ts';
+import { type Book, type CompanySettings, DEFAULT_VAT_RATE, defaultCompany, type Invoice, type OtherTx, type VatRate } from './types.ts';
 
 export const CASHBOOK_FILE_NAME = 'So_thu_chi';
 export const CASHBOOK_SAMPLE_NAME = 'Công ty mẫu (sửa ở Thiết lập)';
@@ -198,28 +198,72 @@ export function cashTotals(rows: CashJournalRow[]): { thu: number; chi: number }
  * Sổ thu chi của người dùng Google này: theo _docvault_config.json → tìm file sổ do app tạo → chưa có thì tạo
  * PSI_DOCS/So_thu_chi (thông tin công ty mẫu) và ghi vào cấu hình chung để máy khác dùng theo.
  */
+/**
+ * Sổ dựng dở (file đã tạo trên Drive nhưng bước dựng tab lỗi — vd. lúc đó Google Sheets API chưa bật):
+ * dựng lại các tab còn thiếu và ghi thông tin công ty mặc định nếu tab _Cong_ty chưa có.
+ */
+async function repairBook(acc: AccountingClient, id: string, company: Partial<CompanySettings>): Promise<void> {
+  const tabs = new Set((await acc.sheets.getSheets(id)).map((t) => t.title));
+  const missing = Object.values(TABLES).some((t) => !tabs.has(t.tab));
+  if (!missing && tabs.has(TAB.company)) return;
+  await acc.setupBook(id);
+  if (!tabs.has(TAB.company)) await acc.saveCompany(id, defaultCompany(company));
+}
+
 export async function ensureCashBook(
   acc: AccountingClient,
   drive: DriveClient,
   rootId: string,
   opts: { company?: Partial<CompanySettings>; folderId?: string; name?: string } = {},
 ): Promise<AccountingSettings & { created: boolean }> {
+  const y = new Date().getFullYear();
+  const company: Partial<CompanySettings> = { name: CASHBOOK_SAMPLE_NAME, regime: 'tt133', entity: 'tnhh', service: true, trade: true, status: 'new', startDate: `${y}0101`, foundedDate: `${y}0101`, ...opts.company };
   const fromConfig = accountingSettingsOf(await loadConfig(drive, rootId).catch(() => null));
-  if (fromConfig && (await drive.alive(fromConfig.spreadsheetId).catch(() => false))) return { ...fromConfig, created: false };
+  if (fromConfig && (await drive.alive(fromConfig.spreadsheetId).catch(() => false))) {
+    await repairBook(acc, fromConfig.spreadsheetId, company);
+    return { ...fromConfig, created: false };
+  }
   const found = await acc.findBook();
   if (found) {
     const s: AccountingSettings = { spreadsheetId: found.id, folderId: found.parents?.[0] ?? '', url: found.webViewLink };
+    await repairBook(acc, found.id, company);
     await saveAccountingSettings(drive, rootId, s);
     return { ...s, created: false };
   }
-  const y = new Date().getFullYear();
   const folderId = opts.folderId || rootId;
+  const file = await acc.createBook(folderId, company, opts.name || CASHBOOK_FILE_NAME);
+  const s: AccountingSettings = { spreadsheetId: file.id, folderId, url: file.webViewLink };
+  await saveAccountingSettings(drive, rootId, s);
+  return { ...s, created: true };
+}
+
+/**
+ * Làm lại sổ thu chi từ đầu: chuyển file sổ đang dùng vào Thùng rác Google Drive (khôi phục được trong 30 ngày),
+ * tạo file So_thu_chi mới trống ở cùng thư mục và trỏ cấu hình sang file mới (web và điện thoại cùng theo).
+ * Giữ thông tin công ty (tên, MST, thuế suất mặc định…) nếu đọc được từ sổ cũ. Chứng từ đã lưu trên Drive không bị xoá.
+ */
+export async function resetCashBook(
+  acc: AccountingClient,
+  drive: DriveClient,
+  rootId: string,
+  opts: { keepCompany?: boolean; name?: string } = {},
+): Promise<AccountingSettings & { created: boolean; trashedId?: string }> {
+  const current = accountingSettingsOf(await loadConfig(drive, rootId).catch(() => null));
+  let company: Partial<CompanySettings> | undefined;
+  let trashedId: string | undefined;
+  if (current && (await drive.alive(current.spreadsheetId).catch(() => false))) {
+    if (opts.keepCompany !== false) company = await acc.readCompany(current.spreadsheetId).catch(() => undefined);
+    await drive.trash(current.spreadsheetId);
+    trashedId = current.spreadsheetId;
+  }
+  const y = new Date().getFullYear();
+  const folderId = current?.folderId || rootId;
   const file = await acc.createBook(
     folderId,
-    { name: CASHBOOK_SAMPLE_NAME, regime: 'tt133', entity: 'tnhh', service: true, trade: true, status: 'new', startDate: `${y}0101`, foundedDate: `${y}0101`, ...opts.company },
+    { name: CASHBOOK_SAMPLE_NAME, regime: 'tt133', entity: 'tnhh', service: true, trade: true, status: 'new', startDate: `${y}0101`, foundedDate: `${y}0101`, ...company },
     opts.name || CASHBOOK_FILE_NAME,
   );
   const s: AccountingSettings = { spreadsheetId: file.id, folderId, url: file.webViewLink };
   await saveAccountingSettings(drive, rootId, s);
-  return { ...s, created: true };
+  return { ...s, created: true, trashedId };
 }
