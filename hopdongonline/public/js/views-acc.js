@@ -73,7 +73,12 @@ const accTabs = () => (accSimple() ? ACC_SIMPLE_TABS : ACC_TABS);
 // · không có = chưa chọn: chưa kết nối Drive thì tự vào dùng thử để thấy giao diện ngay.
 const ACC_MODE_KEY = 'hdo-acc-mode';
 const accMode = () => localStorage.getItem(ACC_MODE_KEY) || '';
-const accSetMode = (m) => (m ? localStorage.setItem(ACC_MODE_KEY, m) : localStorage.removeItem(ACC_MODE_KEY));
+function accSetMode(m, announce = true) {
+  if (m === accMode()) return;
+  if (m) localStorage.setItem(ACC_MODE_KEY, m);
+  else localStorage.removeItem(ACC_MODE_KEY);
+  if (announce) announceStoreChanged(); // trang Kế toán / Sản xuất / Thiết lập đang mở ở khung khác dùng nơi lưu mới
+}
 const accIsLocal = () => accMode() === 'local' || accMode() === 'trial';
 const accIsTrial = () => accMode() === 'trial';
 /** Thư mục con tạo trong thư mục người dùng chọn (vd. Desktop/HopDongOnline) */
@@ -147,16 +152,270 @@ async function accUseFolder(picked) {
   toast(`Sổ kế toán lưu ở thư mục ${picked.name === h.name ? h.name : `${picked.name}/${h.name}`} trên máy.`, 'ok');
   return true;
 }
-function accUseDrive() {
-  accSetMode('drive');
+function accUseDrive(announce = true) {
+  accSetMode('drive', announce);
   ACC.local = null;
   accDirty();
 }
-function accUseTrial() {
-  accSetMode('trial');
+function accUseTrial(announce = true) {
+  accSetMode('trial', announce);
   ACC.local = null;
   accDirty();
 }
+
+// ---------- dùng thử → Google Drive ----------
+// Chưa kết nối Drive thì app tự vào dùng thử (sổ trong trình duyệt). Kết nối Drive xong (ở trang Thiết lập) thì lần
+// mở Kế toán / Sản xuất kế tiếp tự chuyển sang sổ trên Drive và chép các khoản thu chi đã ghi khi dùng thử, kèm file
+// chứng từ. Bản dùng thử vẫn còn nguyên trong trình duyệt (không xoá).
+const ACC_LINK_LOCAL = '#/local-file/';
+/** Sổ dùng thử, mở riêng (không đổi nơi lưu đang dùng). null: trình duyệt này chưa có bản dùng thử. */
+async function accOpenTrial() {
+  if (!accTrialSupported()) return null;
+  const backend = DocVault.fsAccessBackend(await accTrialHandle());
+  if (!(await DocVault.hasLocalStore(backend))) return null;
+  const g = await DocVault.createLocalGoogle(backend);
+  const drive = DocVault.createDrive({ getToken: () => 'local', apiBase: g.apiBase, fetch: g.fetch, retries: 0 });
+  const o = await DocVault.openJsonBook(drive, g.rootId, {
+    persistFor: (id) => new DocVault.IdbPersist(DocVault.idbNameOf('trial-' + id)),
+    user: 'offline',
+    source: 'web',
+    devicePrefix: 'web',
+    today: accToday(),
+    demo: false,
+  });
+  return { g, store: o.store };
+}
+/** File chứng từ của bản dùng thử (link #/local-file/…) → tải lên cùng thư mục trên Drive, đổi link trong sổ. */
+async function accUploadTrialFiles(dst, g, ctx, say) {
+  const C = DocVault;
+  const cache = new Map();
+  const names = new Map();
+  const fixed = [];
+  let n = 0;
+  for (const t of [...C.KEYED_TABLES, 'manualEntries']) {
+    for (const row of dst.rows(t)) {
+      if (C.isDemoId(row.id)) continue;
+      const patch = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (typeof v !== 'string' || !v.startsWith(ACC_LINK_LOCAL)) continue;
+        const path = decodeURI(v.slice(ACC_LINK_LOCAL.length));
+        const f = await g.readFile(path).catch(() => null);
+        if (!f) continue;
+        say(`Đang tải chứng từ lên Drive (${++n})…`);
+        const segs = path.split('/').filter(Boolean);
+        const file = segs.pop();
+        const folderId = await ctx.drive.ensurePath(ctx.rootId, segs, cache);
+        if (!names.has(folderId)) names.set(folderId, await ctx.drive.namesIn(folderId));
+        const used = names.get(folderId);
+        const name = C.uniqueName(file, used);
+        used.add(name);
+        const up = await ctx.drive.uploadFile({ name, parentId: folderId, data: f.data, mimeType: f.mimeType || 'application/octet-stream', description: 'Kế toán · chuyển từ bản dùng thử' });
+        patch[k] = up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`;
+      }
+      if (Object.keys(patch).length) fixed.push([t, { ...row, ...patch }]);
+    }
+  }
+  if (fixed.length)
+    await dst.transaction('Chuyển chứng từ lên Drive', `${n} file từ bản dùng thử`, async () => {
+      for (const [t, row] of fixed) await dst.update('', t, row);
+    });
+  return n;
+}
+/**
+ * Đang dùng thử mà Drive đã kết nối → chuyển sang sổ trên Drive, chép dữ liệu dùng thử sang.
+ * Lỗi giữa chừng: quay lại dùng thử (không mất gì; chép lại không ghi trùng vì bản ghi giữ nguyên ID).
+ */
+async function accTrialToDrive(say = () => {}) {
+  // Trang Thiết lập và trang Kế toán / Sản xuất (khung khác) có thể cùng chuyển: chỉ một khung làm, khung sau thấy đã xong.
+  if (!navigator.locks) return accTrialToDriveNow(say);
+  return navigator.locks.request('hdo-trial-to-drive', () => (accIsTrial() ? accTrialToDriveNow(say) : true));
+}
+async function accTrialToDriveNow(say) {
+  say('Đã kết nối Google Drive — đang chuyển sổ dùng thử lên Drive…');
+  if (ACC.book && ACC.book.key.startsWith('trial|')) {
+    const st = await ACC.book.store.sync();
+    if (st.pending) throw new Error(`Còn ${st.pending} khoản chưa lưu xong trong bản dùng thử (${st.error || 'lỗi ghi'}).`);
+  }
+  accStopSync();
+  ACC.book = null;
+  const trial = await accOpenTrial();
+  accUseDrive(false); // báo các khung khác khi đã chuyển xong (tránh hai khung cùng tạo sổ trên Drive)
+  try {
+    const ctx = await accCtx();
+    const dst = (await accBook(ctx, say)).store;
+    let added = 0;
+    let files = 0;
+    if (trial && trial.store.realCount()) {
+      say('Đang chép các khoản đã ghi khi dùng thử…');
+      ({ added } = await dst.importFrom(trial.store, 'từ bản dùng thử trong trình duyệt'));
+      files = await accUploadTrialFiles(dst, trial.g, ctx, say);
+      await dst.sync();
+    }
+    accDirty();
+    announceStoreChanged();
+    toast(added ? `Sổ đã chuyển lên Google Drive: chép ${added} khoản${files ? ` và ${files} file chứng từ` : ''} từ bản dùng thử.` : 'Sổ kế toán đã chuyển sang Google Drive.', 'ok');
+    return true;
+  } catch (err) {
+    accStopSync();
+    ACC.book = null;
+    accUseTrial(false);
+    throw err;
+  }
+}
+/** Dùng thử + Drive đã kết nối → chuyển. Trả về lỗi (đã quay lại dùng thử) hoặc null. */
+async function accAutoDrive(status, say) {
+  if (!accIsTrial() || !status || !status.connected) return null;
+  try {
+    await accTrialToDrive(say);
+    return null;
+  } catch (err) {
+    console.error(err);
+    return err;
+  }
+}
+/** Báo chưa chuyển được lên Drive (đang dùng thử). */
+function accAutoDriveBanner(box, err) {
+  box.insertAdjacentHTML('beforeend', `<div class="banner warn small">Đã kết nối Google Drive nhưng chưa chuyển được sổ dùng thử lên Drive: ${esc(err.message)}
+    <button class="btn sm" type="button" data-act="to-drive">Thử lại</button></div>`);
+  $('[data-act=to-drive]', box).onclick = (e) => busy(e.target, async () => {
+    if (/token|đăng nhập|401|hết hạn/i.test(err.message)) await dvSession(true);
+    await accTrialToDrive();
+    route();
+  });
+}
+
+/** Cây thư mục minh hoạ nơi lưu sổ (thẻ Thiết lập). */
+function accStoreTree(rootIco, rootName) {
+  const rows = [
+    [rootName, 0, rootIco],
+    ['.data', 1], ['book-…', 2], ['book.json · nhật ký thay đổi', 3, 'doc'],
+    ['Ke_toan', 1], ['2026', 2], ['20261205_tien_dien-hoa_don.pdf', 3, 'pdf'],
+    ['San_xuat', 1], ['san_xuat.json', 2, 'doc'],
+  ];
+  return `<div class="drive-tree">${rows
+    .map(([name, d, kind]) => `<div class="dt-row" style="--d:${d}"><span class="dt-ico ${kind || 'folder'}"></span>${d ? esc(name) : `<b>${esc(name)}</b>`}</div>`)
+    .join('')}</div>`;
+}
+
+/**
+ * Thẻ "Sổ thu chi, kế toán, sản xuất" ở trang Thiết lập: nút gạt 3 nơi lưu (Google Drive · Thư mục trên máy · Dùng thử).
+ * Bấm một nơi → xem trước cấu trúc lưu (mờ nếu chưa dùng nơi đó) + nút chuyển. Nơi đang dùng có chấm xanh.
+ * Đang dùng thử mà Drive đã kết nối thì chuyển sổ lên Drive ngay tại đây (như khi mở trang Kế toán).
+ */
+async function renderAccStoreSettings(box, status, pick) {
+  if (!box) return;
+  const connected = !!(status && status.connected);
+  const trial = accIsTrial();
+  const local = accIsLocal() && !trial;
+  const h = local ? await accHandleGet().catch(() => null) : null;
+  const current = trial ? 'trial' : local ? 'local' : 'drive';
+  const fsOk = DocVault.isFsAccessSupported();
+  const trialOk = accTrialSupported();
+  const rootName = (status && status.rootName) || 'PSI_DOCS';
+  const OPTS = {
+    drive: {
+      icon: '☁',
+      label: 'Google Drive',
+      ok: true,
+      tree: accStoreTree('drive', rootName),
+      state: connected ? `${esc(status.email || 'Tài khoản Google')} · thư mục ${esc(rootName)}` : 'Chưa kết nối Google Drive',
+      desc: 'Tự đồng bộ (2 giây sau mỗi lần ghi và mỗi phút), dùng chung với app điện thoại và các máy khác, chia sẻ được cho giám đốc. Mất mạng vẫn ghi được, có mạng lại tự gửi.',
+    },
+    local: {
+      icon: '💻',
+      label: 'Thư mục trên máy',
+      ok: fsOk,
+      tree: accStoreTree('folder', local && h ? h.name : `Desktop/${ACC_DIR_NAME}`),
+      state: local ? `Thư mục “${esc(h ? h.name : '?')}”` : fsOk ? 'Chưa chọn thư mục' : 'Cần Chrome hoặc Edge trên máy tính',
+      desc: 'Không cần Internet hay tài khoản Google. Không đồng bộ với Drive hay điện thoại — hãy tự sao lưu thư mục. Xem bằng Excel qua nút “Xuất Excel”.',
+    },
+    trial: {
+      icon: '🧪',
+      label: 'Dùng thử',
+      ok: trialOk,
+      tree: accStoreTree('folder', 'Trình duyệt này'),
+      state: trialOk ? 'Lưu tạm trong trình duyệt' : 'Trình duyệt này không hỗ trợ',
+      desc: 'Để xem thử giao diện. Dữ liệu chỉ nằm trong trình duyệt này, xoá dữ liệu trình duyệt là mất. Kết nối Google Drive sau: các khoản đã ghi được tự chép lên Drive.',
+    },
+  };
+  const sel = OPTS[pick] ? pick : current;
+  const o = OPTS[sel];
+  const inUse = sel === current && (sel !== 'drive' || connected);
+  let action = '';
+  if (sel === 'drive') {
+    if (!connected) action = '<button class="btn google" type="button" data-act="store-connect"><span class="g-logo">G</span>Kết nối Google Drive</button>';
+    else if (current !== 'drive') action = `<button class="btn primary" type="button" data-act="store-go">Chuyển sang Google Drive${trial ? ' (chép dữ liệu dùng thử)' : ''}</button>`;
+  } else if (sel === 'local') {
+    const label = local ? 'Chọn thư mục khác…' : trial ? 'Lưu ra Desktop / thư mục… (chép dữ liệu dùng thử)' : 'Chọn thư mục (mặc định Desktop)…';
+    action = `<button class="btn ${local ? '' : 'primary'}" type="button" data-act="store-go" ${fsOk ? '' : 'disabled'}>${label}</button>`;
+  } else if (current !== 'trial') {
+    action = `<button class="btn" type="button" data-act="store-go" ${trialOk ? '' : 'disabled'}>Chuyển sang dùng thử</button>`;
+  }
+
+  const paint = (extra = '') => {
+    box.innerHTML = `<div class="store-head"><h2>Sổ thu chi, kế toán và sản xuất</h2>
+        <span class="store-now ${current === 'drive' && !connected ? '' : 'on'}"><span class="dot"></span>Đang lưu: <b>${OPTS[current].label}</b>${current === 'drive' && !connected ? ' (chưa kết nối)' : ''}</span></div>
+      ${extra}
+      <div class="store-seg" role="radiogroup" aria-label="Nơi lưu sổ">${Object.entries(OPTS)
+        .map(
+          ([k, x]) => `<button type="button" role="radio" aria-checked="${k === sel}" data-store="${k}" class="${k === sel ? 'sel' : ''} ${x.ok ? '' : 'na'}">
+            <span class="ic">${x.icon}</span><span>${x.label}</span>${k === current ? '<span class="cur-dot" title="Đang dùng"></span>' : ''}</button>`
+        )
+        .join('')}</div>
+      <div class="store-body">
+        <div class="store-info">
+          <div class="store-state ${inUse ? 'on' : ''}">${inUse ? '✓ Đang dùng · ' : ''}${o.state}</div>
+          <p class="small muted">${o.desc}</p>
+          ${action ? `<div class="actions">${action}</div>` : ''}
+          ${sel !== current && current !== 'trial' ? '<p class="small muted store-note">Mỗi nơi lưu là một sổ riêng. Chỉ khi chuyển từ dùng thử, dữ liệu mới được chép sang.</p>' : ''}
+        </div>
+        <div class="store-preview ${inUse ? '' : 'off'}">
+          <div class="small muted">${inUse ? 'Cấu trúc lưu' : 'Xem trước — chưa dùng'}</div>
+          ${o.tree}
+        </div>
+      </div>`;
+    $$('[data-store]', box).forEach((b) => (b.onclick = () => renderAccStoreSettings(box, status, b.dataset.store)));
+    const conn = $('[data-act=store-connect]', box);
+    if (conn)
+      conn.onclick = () => {
+        // nút đăng nhập Google nằm ở thẻ Google Drive phía trên
+        const card = $('[data-el=drive]');
+        const btn = card && $('[data-act=connect]', card);
+        if (btn) btn.click();
+        else if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    const go = $('[data-act=store-go]', box);
+    if (go)
+      go.onclick = () =>
+        busy(go, async () => {
+          if (sel === 'drive') await accTrialToDrive();
+          else if (sel === 'local') {
+            if (!(await accPickFolder())) return;
+          } else {
+            if (!confirm('Chuyển sang dùng thử? Sổ dùng thử là sổ riêng trong trình duyệt này; sổ hiện tại vẫn giữ nguyên.')) return;
+            accUseTrial();
+          }
+          await renderAccStoreSettings(box, status);
+        });
+  };
+  if (trial && connected) {
+    paint('<div class="banner small">Đang chuyển sổ dùng thử lên Google Drive…</div>');
+    try {
+      await accTrialToDrive((msg) => {
+        const b = $('.banner', box);
+        if (b) b.textContent = msg;
+      });
+      return renderAccStoreSettings(box, status);
+    } catch (err) {
+      console.error(err);
+      paint('');
+      accAutoDriveBanner(box, err);
+      return;
+    }
+  }
+  paint();
+}
+
 /** Hộp thoại chọn nơi lưu sổ: Google Drive hoặc thư mục trên máy. */
 async function accModeDialog() {
   const local = accIsLocal();
@@ -172,18 +431,21 @@ async function accModeDialog() {
     <div class="card" style="margin:0"><h3>Google Drive</h3>
       <p class="small muted">Sổ lưu trên Drive công ty, chia sẻ được cho giám đốc, dùng chung với app điện thoại, ghi được cả khi mất mạng.</p>
       <button class="btn" type="button" data-act="drive" ${local ? '' : 'disabled'}>${local ? 'Chuyển sang Google Drive' : 'Đang dùng'}</button></div>
-    <p class="small muted">Drive và thư mục trên máy là hai sổ riêng, chuyển qua lại không tự chép dữ liệu.</p>`);
+    <p class="small muted">${trial ? 'Chuyển sang Drive: các khoản đã ghi khi dùng thử được chép sang sổ trên Drive. ' : ''}Drive và thư mục trên máy là hai sổ riêng, chuyển qua lại giữa hai nơi này không tự chép dữ liệu.</p>`);
   $('[data-act=local]', m.el).onclick = (e) => busy(e.target, async () => {
     if (await accPickFolder()) {
       m.close();
       route();
     }
   });
-  $('[data-act=drive]', m.el).onclick = () => {
-    accUseDrive();
+  $('[data-act=drive]', m.el).onclick = (e) => busy(e.target, async () => {
+    const st = trial ? await api('GET', '/gdrive').catch(() => null) : null;
+    // dùng thử + Drive đã kết nối: chép dữ liệu dùng thử sang sổ Drive; chưa kết nối thì trang sẽ hướng dẫn kết nối
+    if (st && st.connected) await accTrialToDrive();
+    else accUseDrive();
     m.close();
     route();
-  };
+  });
 }
 /** Mở file chứng từ của bản offline (link #/local-file/…) trong tab mới. */
 document.addEventListener('click', (e) => {
@@ -371,9 +633,12 @@ async function accOpen(root, tab) {
     <div data-el="body"><div class="card muted">Đang mở sổ…</div></div>`;
   const body = $('[data-el=body]', root);
 
-  let status = accIsLocal() ? null : await api('GET', '/gdrive').catch(() => null);
+  const status = accIsLocal() && !accIsTrial() ? null : await api('GET', '/gdrive').catch(() => null);
   // Chưa chọn nơi lưu và chưa kết nối Drive: vào dùng thử luôn để thấy giao diện ngay.
   if (!accMode() && (!status || !status.connected) && accTrialSupported()) accUseTrial();
+  // Đang dùng thử mà Drive đã kết nối: chuyển sổ lên Drive (chép dữ liệu dùng thử sang).
+  const moveErr = await accAutoDrive(status, (msg) => (body.innerHTML = `<div class="card muted">${esc(msg)}</div>`));
+  if (moveErr) accAutoDriveBanner($('[data-el=remote]', root), moveErr);
   const local = accIsLocal();
   if (!local && (!status || !status.connected)) {
     accRenderNoDrive(body, `<h2>Google Drive</h2><p>Sổ lưu trên Google Drive của công ty — dùng chung với app điện thoại, chia sẻ được cho giám đốc. Hãy kết nối Google Drive trước.</p>

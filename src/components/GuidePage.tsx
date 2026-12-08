@@ -78,10 +78,14 @@ export default function GuidePage() {
               items={[
                 <>Chọn một mục ở menu bên trái (hoặc bấm vào khối trên sơ đồ) để mở.</>,
                 <>
-                  Lần đầu, bấm <b>Kết nối Google Drive</b> và đăng nhập tài khoản Google của công ty. App tự tạo thư mục{" "}
-                  <b>PSI_DOCS</b> trên Drive để lưu mọi thứ.
+                  Lần đầu, vào <b>Thiết lập</b> (cuối menu trái), bấm <b>Đăng nhập với Google</b> bằng tài khoản Google của
+                  công ty. App tự tạo thư mục <b>PSI_DOCS</b> trên Drive để lưu mọi thứ; thu chi, kế toán và sản xuất tự đồng
+                  bộ lên đó.
                 </>,
-                <>Chưa muốn đăng nhập? Kế toán và Quản lý sản xuất có chế độ <b>dùng thử</b>, lưu tạm trong trình duyệt.</>,
+                <>
+                  Chưa muốn đăng nhập? Kế toán và Quản lý sản xuất có chế độ <b>dùng thử</b>, lưu tạm trong trình duyệt. Kết
+                  nối Drive sau cũng được: các khoản đã ghi khi dùng thử được tự chép lên Drive.
+                </>,
               ]}
             />
             <Tip>Khi đang mở một mục, menu trái thu gọn thành dải icon — rê chuột vào để mở rộng.</Tip>
@@ -183,7 +187,7 @@ export default function GuidePage() {
               </div>
               <div>
                 <dt className="font-semibold text-black/85">Đang dùng thử, muốn chuyển sang Google Drive?</dt>
-                <dd>Trong Kế toán, bấm “Nơi lưu khác” / “Đổi nơi lưu” ở đầu trang và chọn Google Drive.</dd>
+                <dd>Vào Thiết lập và đăng nhập Google: sổ tự chuyển lên Drive, các khoản đã ghi khi dùng thử được chép sang.</dd>
               </div>
               <div>
                 <dt className="font-semibold text-black/85">Lỡ nhập sai một khoản?</dt>

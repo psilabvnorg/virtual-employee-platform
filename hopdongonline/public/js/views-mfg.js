@@ -62,8 +62,11 @@ async function mfgOpen(root, tab, { title, sub } = {}) {
     <div data-el="body"><div class="card muted">Đang tải dữ liệu sản xuất…</div></div>`;
   const body = $('[data-el=body]', root);
 
-  const status = accIsLocal() ? null : await api('GET', '/gdrive').catch(() => null);
+  const status = accIsLocal() && !accIsTrial() ? null : await api('GET', '/gdrive').catch(() => null);
   if (!accMode() && (!status || !status.connected) && accTrialSupported()) accUseTrial();
+  // Dùng chung nơi lưu với Kế toán: đang dùng thử mà Drive đã kết nối thì chuyển sổ lên Drive.
+  const moveErr = await accAutoDrive(status, (msg) => (body.innerHTML = `<div class="card muted">${esc(msg)}</div>`));
+  if (moveErr) accAutoDriveBanner($('[data-el=sub]', root), moveErr);
   const local = accIsLocal();
   if (!local && (!status || !status.connected)) {
     body.innerHTML = `<div class="card"><h2>Chưa kết nối Google Drive</h2><p>Dữ liệu sản xuất (BOM, bản vẽ, tài liệu) lưu trong thư mục <code>${MFG_FOLDER}</code> trên Google Drive của công ty.</p>

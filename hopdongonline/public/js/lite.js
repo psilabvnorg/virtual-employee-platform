@@ -202,7 +202,8 @@ async function viewLiteSettings(root) {
           <div class="form-foot"><button class="btn primary" type="submit">Lưu hồ sơ</button></div>
       </form>
       <div class="card" style="margin:0" data-el="drive"></div>
-    </div>`;
+    </div>
+    <div class="card" style="margin-top:18px" data-el="acc-store"></div>`;
 
   $('[data-el=profile]', root).onsubmit = (e) => {
     e.preventDefault();
@@ -235,13 +236,16 @@ async function viewLiteSettings(root) {
       await dvSession(true);
       await dvLoadConfig(true);
       toast('Đã kết nối Google Drive.', 'ok');
+      announceStoreChanged();
       renderDrive(await api('GET', '/gdrive'));
     });
     on('disconnect', async () => {
       if (!confirm('Ngắt kết nối Google Drive? Tệp đã lưu vẫn còn nguyên trên Drive.')) return;
       liteDisconnect();
+      announceStoreChanged();
       renderDrive(await api('GET', '/gdrive'));
     });
+    renderAccStoreSettings($('[data-el=acc-store]', root), d);
   };
   renderDrive(drive);
 }

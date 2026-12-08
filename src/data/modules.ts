@@ -116,14 +116,29 @@ export function moduleEdges(): { a: ModuleId; b: ModuleId; verb: string }[] {
   return out;
 }
 
-/** App có nhúng được bằng iframe không (CSP frame-ancestors 'self' → chỉ cùng domain). */
-export function canEmbed(m: AppModule): boolean {
-  if (!m.app) return false;
+/**
+ * Trang Thiết lập chung của platform (#/thiet-lap): hồ sơ công ty, kết nối Google Drive, nơi lưu sổ thu chi / kế toán /
+ * sản xuất, API key AI. Là trang Thiết lập của Hợp Đồng Online ở chế độ nhúng ?embed=settings — dùng chung cho mọi
+ * module (trước đây nằm trong menu của Hợp đồng online). Không phải node trên sơ đồ.
+ */
+export const SETTINGS_PAGE = {
+  label: "Thiết lập",
+  route: "#/thiet-lap",
+  app: `${base}?embed=settings#/settings`,
+};
+
+/** URL nhúng được bằng iframe không (CSP frame-ancestors 'self' → chỉ cùng domain). */
+export function canEmbedUrl(url: string): boolean {
   try {
-    return new URL(m.app, window.location.href).origin === window.location.origin;
+    return new URL(url, window.location.href).origin === window.location.origin;
   } catch {
     return false;
   }
+}
+
+/** App có nhúng được bằng iframe không. */
+export function canEmbed(m: AppModule): boolean {
+  return !!m.app && canEmbedUrl(m.app);
 }
 
 /** Module theo hash hiện tại ("#/ke-toan" → accounting), hoặc null = sơ đồ. */

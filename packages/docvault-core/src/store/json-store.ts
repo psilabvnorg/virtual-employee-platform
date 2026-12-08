@@ -7,7 +7,7 @@
 //
 // Gom commit: các lệnh ghi liên tiếp trong cùng một lượt xử lý (không chen lệnh chờ mạng) tự gộp thành một commit;
 // `transaction(action, detail, fn)` gộp tường minh và huỷ hết nếu fn lỗi.
-import { demoRecords, isDemoId } from '../accounting/demo.ts';
+import { DEMO_COMPANY_NAME, demoRecords, isDemoId } from '../accounting/demo.ts';
 import { AccountingError } from '../accounting/journal.ts';
 import { invoiceRow, type Role } from '../accounting/sheets.ts';
 import type { TxLogRow } from '../accounting/txlog.ts';
@@ -27,6 +27,7 @@ import {
   type LogRow,
   mergeRecords,
   type Op,
+  OPENING_ID,
   parseCommitName,
   type Rec,
   type RecordRow,
@@ -777,6 +778,44 @@ export class JsonStore {
       this.batch!.detail = `${n} bản ghi mẫu${refs.length ? `, ${refs.length} bản ghi liên quan` : ''}`;
     });
     return n;
+  }
+
+  /**
+   * Số bản ghi thật (không phải dữ liệu mẫu) của sổ — dùng để hỏi có chép sang sổ khác không.
+   */
+  realCount(): number {
+    let n = 0;
+    for (const r of this.state.records.values()) if (r.t !== 'company' && r.t !== 'reports' && !r.deleted && !isDemoId(r.id) && r.id !== OPENING_ID) n++;
+    return n + (openingRows(this.state).length ? 1 : 0);
+  }
+
+  /**
+   * Chép dữ liệu thật của sổ khác (vd. bản dùng thử trong trình duyệt) vào sổ này, thành MỘT commit.
+   * Bản ghi trùng ID đã có thì bỏ qua (chép lại không ghi trùng); dữ liệu mẫu không chép.
+   * Thông tin công ty chỉ chép khi sổ này còn là công ty mẫu; số dư đầu kỳ chỉ chép khi sổ này chưa có.
+   */
+  async importFrom(src: JsonStore, detail = ''): Promise<{ added: number; duplicates: number }> {
+    let added = 0;
+    let duplicates = 0;
+    await this.transaction('Chép dữ liệu từ sổ khác', detail, async () => {
+      const mine = companyOf(this.state);
+      const theirs = companyOf(src.state);
+      const sample = (name: string) => !name.trim() || name === DEMO_COMPANY_NAME;
+      if (sample(mine.name) && !sample(theirs.name)) await this.saveCompany('', theirs);
+      for (const t of [...KEYED_TABLES, 'manualEntries'] as const) {
+        const rows = src.rows(t).filter((r) => !isDemoId(r.id));
+        const r = await this.append('', t, rows);
+        added += r.added;
+        duplicates += r.duplicates;
+      }
+      const opening = openingRows(src.state);
+      if (opening.length && !openingRows(this.state).length) {
+        await this.replaceAll('', 'opening', opening);
+        added++;
+      }
+      this.batch!.detail ||= `${added} bản ghi`;
+    });
+    return { added, duplicates };
   }
 
   /** Xoá toàn bộ dữ liệu thu chi / kế toán (giữ thông tin công ty). Máy khác cũng xoá theo khi đồng bộ. */

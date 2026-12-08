@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, Calculator, Factory, FileSignature, Megaphone, type LucideIcon } from "lucide-react";
+import { BookOpen, Calculator, Factory, FileSignature, Megaphone, Settings, type LucideIcon } from "lucide-react";
 import { visibleModules } from "../data/modules";
 import { useAppStore } from "../store/useAppStore";
 
@@ -9,7 +9,7 @@ import { useAppStore } from "../store/useAppStore";
 const ICONS: Record<string, LucideIcon> = { Calculator, Factory, FileSignature, Megaphone };
 
 export default function Sidebar() {
-  const { view, selectedModule, openModule, showMap, showGuide } = useAppStore();
+  const { view, selectedModule, openModule, showMap, showGuide, showSettings } = useAppStore();
   const collapsed = view !== "map" && view !== "guide";
   const [hover, setHover] = useState(false);
   const wide = !collapsed || hover;
@@ -74,7 +74,21 @@ export default function Sidebar() {
           })}
         </nav>
 
-        <div className="px-2 pb-2">
+        <div className="px-2 pb-2 space-y-0.5">
+          <button
+            onClick={() => {
+              setHover(false);
+              showSettings();
+            }}
+            title={wide ? undefined : "Thiết lập"}
+            className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] tracking-tight whitespace-nowrap transition-colors ${
+              wide ? "" : "justify-center"
+            } ${view === "settings" ? "bg-white/5 text-white" : "text-white/70 hover:bg-white/5 hover:text-white"}`}
+          >
+            {view === "settings" && <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-accent rounded-r" />}
+            <Settings size={wide ? 15 : 17} className={`shrink-0 ${view === "settings" ? "text-accent" : "text-white/60"}`} />
+            {wide && <span className="flex-1 text-left">Thiết lập</span>}
+          </button>
           <button
             onClick={() => {
               setHover(false);

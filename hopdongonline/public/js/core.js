@@ -5,10 +5,10 @@ const state = { me: null };
 // lite = chạy không có máy chủ / database (web tĩnh), xem lite.js. Quyết định lúc khởi động trong app.js.
 const HDO = { lite: false, embed: '' };
 // Nhúng trong platform Quản trị doanh nghiệp: ?embed=acc (chỉ Kế toán) | ?embed=mfg (chỉ Quản lý sản xuất)
-// | ?embed=contracts (Hợp đồng online). Đọc một lần.
+// | ?embed=contracts (Hợp đồng online) | ?embed=settings (trang Thiết lập riêng của platform). Đọc một lần.
 HDO.embed = (() => {
   const e = new URLSearchParams(location.search).get('embed');
-  return ['acc', 'contracts', 'mfg'].includes(e) ? e : '';
+  return ['acc', 'contracts', 'mfg', 'settings'].includes(e) ? e : '';
 })();
 const HDO_CONFIG = window.HDO_CONFIG || { mode: 'auto' };
 const $ = (sel, root = document) => root.querySelector(sel);

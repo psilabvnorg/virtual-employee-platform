@@ -1,12 +1,17 @@
 import { Search, Bell, ExternalLink } from "lucide-react";
-import { MODULE_BY_ID } from "../data/modules";
+import { MODULE_BY_ID, SETTINGS_PAGE } from "../data/modules";
 import { useAppStore } from "../store/useAppStore";
 
 export default function TopBar() {
   const { view, selectedModule, showMap } = useAppStore();
-  const mod = view !== "map" && view !== "guide" ? MODULE_BY_ID[view] : null;
-  const current = view === "guide" ? { label: "Hướng dẫn sử dụng" } : mod ?? (selectedModule ? MODULE_BY_ID[selectedModule] : null);
-  const app = mod?.app;
+  const mod = view !== "map" && view !== "guide" && view !== "settings" ? MODULE_BY_ID[view] : null;
+  const current =
+    view === "guide"
+      ? { label: "Hướng dẫn sử dụng" }
+      : view === "settings"
+        ? SETTINGS_PAGE
+        : mod ?? (selectedModule ? MODULE_BY_ID[selectedModule] : null);
+  const app = view === "settings" ? SETTINGS_PAGE.app : mod?.app;
 
   return (
     <div className="h-12 shrink-0 flex items-center justify-between px-5 border-b border-black/10 bg-bg/80 backdrop-blur">

@@ -1,12 +1,14 @@
 import { create } from "zustand";
-import { MODULE_BY_ID, canEmbed, moduleFromHash, type ModuleId } from "../data/modules";
+import { MODULE_BY_ID, SETTINGS_PAGE, canEmbed, canEmbedUrl, moduleFromHash, type ModuleId } from "../data/modules";
 
 // Trạng thái chọn theo id module (không theo nhãn) — đổi nhãn / thêm ngôn ngữ không làm hỏng logic.
 // Đồng bộ với location.hash: "#/" = sơ đồ, "#/hop-dong" | "#/ke-toan" | "#/sales-marketing" = module,
-// "#/huong-dan" = trang hướng dẫn sử dụng.
-export type View = "map" | "guide" | ModuleId;
+// "#/huong-dan" = trang hướng dẫn sử dụng, "#/thiet-lap" = trang Thiết lập.
+export type View = "map" | "guide" | "settings" | ModuleId;
 export const GUIDE_HASH = "#/huong-dan";
-const isGuideHash = (hash: string) => hash.replace(/[?].*$/, "").replace(/\/+$/, "") === GUIDE_HASH;
+const pathOf = (hash: string) => hash.replace(/[?].*$/, "").replace(/\/+$/, "");
+const isGuideHash = (hash: string) => pathOf(hash) === GUIDE_HASH;
+const isSettingsHash = (hash: string) => pathOf(hash) === SETTINGS_PAGE.route;
 
 type State = {
   view: View;
@@ -15,11 +17,14 @@ type State = {
   panelOpen: boolean;
   /** App đã mở ít nhất một lần — iframe giữ lại (ẩn bằng CSS) để không tải lại khi quay lại. */
   mountedApps: ModuleId[];
+  /** Iframe trang Thiết lập đã mở (giữ lại như app). */
+  settingsMounted: boolean;
   openModule: (id: ModuleId) => void;
   /** Chỉ chọn (panel phải), không mở app. */
   selectModule: (id: ModuleId) => void;
   showMap: () => void;
   showGuide: () => void;
+  showSettings: () => void;
   setHoveredModule: (id: ModuleId | null) => void;
   closePanel: () => void;
 };
@@ -46,8 +51,9 @@ export const useAppStore = create<State>((set, get) => ({
   selectedModule: null,
   panelOpen: true,
   mountedApps: [],
+  settingsMounted: false,
   hoveredModule: null,
-  ...(isGuideHash(window.location.hash) ? { view: "guide" as View } : stateFor(moduleFromHash(window.location.hash), [])),
+  ...initialView(window.location.hash),
   openModule: (id) => {
     const m = MODULE_BY_ID[id];
     // App ở domain khác (VITE_HOPDONGONLINE_URL) → iframe bị CSP chặn → mở tab mới như trước.
@@ -68,6 +74,15 @@ export const useAppStore = create<State>((set, get) => ({
     set({ view: "guide" });
     setHash(GUIDE_HASH);
   },
+  showSettings: () => {
+    // App ở domain khác → không nhúng được → mở tab mới.
+    if (!canEmbedUrl(SETTINGS_PAGE.app)) {
+      window.open(SETTINGS_PAGE.app, "_blank", "noopener,noreferrer");
+      return;
+    }
+    set({ view: "settings", settingsMounted: true });
+    setHash(SETTINGS_PAGE.route);
+  },
   setHoveredModule: (id) => set({ hoveredModule: id }),
   closePanel: () => set({ panelOpen: false, selectedModule: null }),
 }));
@@ -75,8 +90,20 @@ export const useAppStore = create<State>((set, get) => ({
 // Back / forward hoặc sửa hash bằng tay.
 window.addEventListener("popstate", syncFromHash);
 window.addEventListener("hashchange", syncFromHash);
+function initialView(hash: string): Partial<State> {
+  if (isGuideHash(hash)) return { view: "guide" };
+  if (isSettingsHash(hash) && canEmbedUrl(SETTINGS_PAGE.app)) return { view: "settings", settingsMounted: true };
+  return stateFor(moduleFromHash(hash), []);
+}
+
 function syncFromHash() {
   if (isGuideHash(window.location.hash)) return useAppStore.setState({ view: "guide" });
+  // Trang Thiết lập: cũng là đích của link "Thiết lập" trong các app nhúng (Hợp đồng online, Kế toán, Sản xuất).
+  if (isSettingsHash(window.location.hash)) {
+    if (canEmbedUrl(SETTINGS_PAGE.app)) return useAppStore.setState({ view: "settings", settingsMounted: true });
+    window.open(SETTINGS_PAGE.app, "_blank", "noopener,noreferrer");
+    return;
+  }
   const id = moduleFromHash(window.location.hash);
   useAppStore.setState(stateFor(id, useAppStore.getState().mountedApps));
 }

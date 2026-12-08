@@ -465,3 +465,28 @@ test('bookWorkbook: đủ sheet, số dòng / tổng tiền khớp sổ, lọc k
   const t = bookTables(book);
   assert.equal(t.tables.purchases.length + t.tables.sales.length, book.invoices.length);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+test('importFrom: chép dữ liệu thật của bản dùng thử sang sổ Drive (bỏ mẫu, không trùng khi chép lại)', async () => {
+  const trial = await JsonStore.open({ persist: new MemoryPersist() });
+  await trial.initBook({ name: 'Cty Thật', startDate: '20260101' }, { demo: true, today: TODAY });
+  await trial.append('', 'others', [{ id: 'real_o1', date: TODAY, type: 'chi_phi', amount: 70_000, memo: 'tiền điện', cashAccount: '1111' }]);
+  await trial.append('', 'payments', [{ id: 'real_p1', date: TODAY, invoiceId: trial.bookSync().invoices.find((i) => isDemoId(i.id))!.id, amount: 1, cashAccount: '1121' }]);
+  await trial.flush();
+  assert.equal(trial.realCount(), 2);
+
+  const drive = await JsonStore.open({ persist: new MemoryPersist() });
+  await drive.initBook({ name: 'Công ty mẫu (sửa ở Thiết lập)' }, { demo: true, today: TODAY });
+  assert.equal(drive.realCount(), 0);
+  const r = await drive.importFrom(trial);
+  assert.deepEqual(r, { added: 2, duplicates: 0 });
+  const book = drive.bookSync();
+  assert.equal(book.company.name, 'Cty Thật');
+  assert.ok(book.others.some((o) => o.id === 'real_o1'));
+  assert.ok(book.payments.some((p) => p.id === 'real_p1'));
+  assert.equal(drive.realCount(), 2);
+  // chép lại: không ghi trùng; công ty đã đặt tên thì không đè
+  await drive.saveCompany('', { ...book.company, name: 'Tên mới' });
+  assert.deepEqual(await drive.importFrom(trial), { added: 0, duplicates: 2 });
+  assert.equal(drive.bookSync().company.name, 'Tên mới');
+});

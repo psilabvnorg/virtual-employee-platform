@@ -219,10 +219,13 @@ async function viewSettings(root, params, query = {}) {
       <div class="form-foot" style="margin-top:16px"><button class="btn primary" type="submit">Lưu thiết lập</button></div>
     </form>
     <div class="card" style="margin-top:18px" data-el="drive" id="gdrive"></div>
+    <div class="card" style="margin-top:18px" data-el="acc-store"></div>
     <div class="card" style="margin-top:18px" data-el="ai"></div>`;
 
   renderDriveSettings($('[data-el=drive]', root), drive);
+  renderAccStoreSettings($('[data-el=acc-store]', root), drive);
   if (query.gdrive === 'connected') {
+    announceStoreChanged();
     toast('Đã kết nối Google Drive. Đang đồng bộ hợp đồng lên Drive…', 'ok');
     history.replaceState(null, '', '#/settings');
     setTimeout(() => $('#gdrive', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
@@ -424,13 +427,15 @@ function renderDriveSettings(box, d) {
   on('connect', (btn) =>
     busy(btn, async () => {
       const { url } = await api('POST', '/gdrive/connect');
-      location.href = url; // sang trang đăng nhập Google, xong sẽ quay về đây
+      // sang trang đăng nhập Google, xong sẽ quay về đây (Google không cho mở trong iframe → đổi cả trang)
+      (window.top !== window ? window.top : window).location.href = url;
     }));
   on('disconnect', (btn) =>
     confirm('Ngắt kết nối Google Drive? Các tệp đã đồng bộ vẫn còn nguyên trên Drive.') &&
     busy(btn, async () => {
       await api('POST', '/gdrive/disconnect');
       toast('Đã ngắt kết nối Google Drive.');
+      announceStoreChanged();
       await reload();
     }));
   on('sync', (btn) =>

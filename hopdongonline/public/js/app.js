@@ -109,18 +109,59 @@ const LITE_NAV = [
 // Kế toán và Quản lý sản xuất chỉ mở từ platform Quản trị doanh nghiệp (không có trong menu ở đây). Chế độ nhúng (?embed=, core.js):
 //   acc       — chỉ trang Kế toán (+ Thu chi, Thiết lập để kết nối Drive), ẩn sidebar.
 //   mfg       — chỉ Quản lý sản xuất (+ Thiết lập), ẩn sidebar.
-//   contracts — như bản thường, bỏ Thu chi (đã chuyển vào Kế toán).
+//   contracts — như bản thường, bỏ Thu chi (đã chuyển vào Kế toán) và Thiết lập (trang riêng của platform).
+//   settings  — chỉ trang Thiết lập (mục "Thiết lập" của platform, #/thiet-lap), ẩn sidebar.
+// Trong platform, mọi link #/settings của các bản nhúng khác mở trang Thiết lập của platform.
 // key → [đường dẫn được mở trong chế độ nhúng, trang đầu, hash trên platform]
 const EMBED_APPS = {
   acc: [/^\/(acc(\/.*)?|ledger(\/.*)?|settings)$/, '#/acc', '#/ke-toan'],
   mfg: [/^\/(mfg(\/.*)?|settings)$/, '#/mfg', '#/san-xuat'],
+  settings: [/^\/settings$/, '#/settings', '#/thiet-lap'],
 };
-const navItems = () => (HDO.lite ? LITE_NAV : NAV).filter(([key]) => !(HDO.embed === 'contracts' && key === 'ledger'));
+const PLATFORM_SETTINGS = '#/thiet-lap';
+const navItems = () =>
+  (HDO.lite ? LITE_NAV : NAV).filter(([key]) => !(HDO.embed === 'contracts' && (key === 'ledger' || (key === 'settings' && inPlatform()))));
 /** Platform chứa bản này (cùng domain, phục vụ tại /online-contract/) → địa chỉ trang tương ứng của platform. */
 function platformUrl(hash) {
   const at = location.pathname.indexOf('/online-contract/');
   return at < 0 ? '' : `${location.pathname.slice(0, at)}/${hash}`;
 }
+/** Đang nằm trong iframe của platform (cùng domain). */
+function inPlatform() {
+  const url = platformUrl('');
+  try {
+    return !!url && window.top !== window && window.top.location.pathname === url;
+  } catch {
+    return false;
+  }
+}
+/** Trong platform: đổi trang của platform (không tải lại). Trả về false nếu không nằm trong platform. */
+function openInPlatform(hash) {
+  if (!inPlatform()) return false;
+  window.top.location.hash = hash;
+  return true;
+}
+// Link "Thiết lập" trong các bản nhúng khác → trang Thiết lập của platform.
+document.addEventListener('click', (e) => {
+  const a = e.target && e.target.closest && e.target.closest('a[href^="#/settings"]');
+  if (!a || !HDO.embed || HDO.embed === 'settings') return;
+  if (openInPlatform(PLATFORM_SETTINGS)) e.preventDefault();
+});
+// Trang Thiết lập vừa kết nối / ngắt Google Drive hoặc đổi nơi lưu sổ (localStorage, cùng domain) → các bản nhúng
+// khác (Kế toán, Sản xuất…) đang mở trong platform mở lại trang để dùng nơi lưu mới.
+const STORE_CHANGED_KEY = 'hdo-store-changed';
+function announceStoreChanged() {
+  try {
+    localStorage.setItem(STORE_CHANGED_KEY, String(Date.now()));
+  } catch {}
+}
+window.addEventListener('storage', (e) => {
+  if (e.key !== STORE_CHANGED_KEY || !state.me) return;
+  dv.session = dv.drive = null;
+  if (typeof MFG !== 'undefined') MFG.cache = null;
+  accDirty();
+  route();
+});
 
 function renderShell(active) {
   const app = $('#app');
@@ -216,8 +257,13 @@ async function route() {
     if (!state.me) return go(withQuery('#/login', { next: raw === '/' ? '' : '#' + raw }));
     const embedApp = EMBED_APPS[HDO.embed];
     if (embedApp && !embedApp[0].test(path)) return go(embedApp[1]);
+    // Thiết lập trong platform là trang riêng (#/thiet-lap): bản nhúng khác mở nó thì chuyển sang đó.
+    if (path === '/settings' && HDO.embed && HDO.embed !== 'settings' && openInPlatform(PLATFORM_SETTINGS + (cut < 0 ? '' : raw.slice(cut)))) {
+      history.replaceState(null, '', embedApp ? embedApp[1] : '#/');
+      return route();
+    }
     // Trang chỉ mở từ platform (Kế toán, Quản lý sản xuất) mà không ở chế độ nhúng của nó → chuyển về platform.
-    const only = Object.entries(EMBED_APPS).find(([k, [, home]]) => k !== HDO.embed && (path === home.slice(1) || path.startsWith(home.slice(1) + '/')));
+    const only = Object.entries(EMBED_APPS).find(([k, [, home]]) => k !== HDO.embed && k !== 'settings' && (path === home.slice(1) || path.startsWith(home.slice(1) + '/')));
     if (only) {
       const [k, [, , platformHash]] = only;
       const name = k === 'acc' ? 'Kế toán' : 'Quản lý sản xuất';
