@@ -25,7 +25,7 @@ import { goBack, useBackInterceptor } from '../lib/back';
 import { pickFromGallery, pickPdf, takePages } from '../lib/capture';
 import type { PageItem, PickedPdf } from '../lib/draft';
 import { useLang } from '../lib/labels';
-import { cachedBook, recentMemos, recordCash } from '../lib/cashbook';
+import { cachedCompany, recentMemos, recordCash } from '../lib/cashbook';
 import { useTags } from '../lib/tags';
 
 /**
@@ -41,7 +41,7 @@ export default function CashTxNew() {
   const { t } = useTranslation();
   const lang = useLang();
   const { tags } = useTags('hop_dong_va_hoa_don');
-  const defaultVat = defaultVatOf(cachedBook()?.company);
+  const defaultVat = defaultVatOf(cachedCompany());
 
   const [kind, setKind] = useState<CashKind>('inv');
   const [amount, setAmount] = useState('');

@@ -1,0 +1,213 @@
+// Commit, op và quy tắc gộp của sổ JSON (task5.md mục 3.1, 5.1, 6.8).
+//
+// Trạng thái sổ = tập bản ghi {t, id, hlc, data | deleted}. Mỗi op mang HLC của commit chứa nó; bản ghi có HLC lớn
+// hơn thắng (last-writer-wins). Áp các commit theo thứ tự bất kỳ đều ra cùng một kết quả.
+//   - company: mỗi trường là một bản ghi riêng (id = tên trường) → hai máy sửa hai trường khác nhau giữ được cả hai.
+//   - opening: cả bảng là một bản ghi (id "_all"), thay cả bảng.
+//   - truncate: xoá mọi bản ghi (trừ company) có HLC nhỏ hơn HLC của commit và nhớ mốc; op đến muộn có HLC nhỏ hơn
+//     mốc bị bỏ qua → dữ liệu cũ không "sống lại".
+
+export const STORE_FORMAT = 1;
+
+/** Bảng của sổ JSON. Hoá đơn (purchases / sales) chứa luôn các dòng hàng trong trường `lines`. */
+export const STORE_TABLES = [
+  'company',
+  'shareholders',
+  'contributions',
+  'purchases',
+  'sales',
+  'payments',
+  'assets',
+  'prepaids',
+  'others',
+  'items',
+  'stock',
+  'opening',
+  'manualEntries',
+  'reports',
+] as const;
+export type StoreTable = (typeof STORE_TABLES)[number];
+
+export type Rec = Record<string, unknown>;
+
+export type Op =
+  | { t: StoreTable; op: 'put'; id: string; data: Rec }
+  | { t: StoreTable; op: 'del'; id: string }
+  /** Ghi một số trường (chỉ dùng cho company) */
+  | { t: StoreTable; op: 'patch'; id?: string; data: Rec }
+  /** Thay cả bảng không có ID (opening) */
+  | { t: StoreTable; op: 'replace'; data: Rec[] }
+  | { t: '*'; op: 'truncate' };
+
+export interface LogRow {
+  /** ISO */
+  at: string;
+  user: string;
+  action: string;
+  detail: string;
+}
+
+export interface Commit {
+  v: number;
+  /** = tên file (không đuôi): c-<hlc>-<seq> */
+  id: string;
+  hlc: string;
+  device: string;
+  /** Số thứ tự commit của thiết bị (1, 2, 3…) */
+  seq: number;
+  user: string;
+  source: string;
+  /** ISO, giờ máy lúc ghi (chỉ để hiển thị) */
+  at: string;
+  action: string;
+  detail: string;
+  ops: Op[];
+  /** Nhật ký nhập kèm (chuyển từ Sheets) */
+  log?: LogRow[];
+}
+
+/** Ghi chứng từ có ngày trong kỳ đã khoá, đến từ máy khác chưa biết là đã khoá (task5.md 5.1). */
+export interface LateFlag {
+  commitId: string;
+  t: StoreTable;
+  id: string;
+  date: string;
+  lockedThrough: string;
+  user: string;
+  at: string;
+  action: string;
+}
+
+/** Trạng thái đầy đủ tại một thời điểm (thư mục snapshots/). */
+export interface Snapshot {
+  v: number;
+  hlc: string;
+  device: string;
+  at: string;
+  /** seq lớn nhất (liền mạch từ 1) đã gộp, theo từng thiết bị */
+  covers: Record<string, number>;
+  truncatedAt: string;
+  /** Mọi bản ghi, kể cả bia mộ (deleted) */
+  records: RecordRow[];
+  /** Nhật ký sổ gần nhất */
+  log: LogRow[];
+}
+
+export interface RecordRow {
+  t: StoreTable;
+  id: string;
+  hlc: string;
+  data?: Rec;
+  deleted?: boolean;
+}
+
+export interface State {
+  /** khoá `${t}/${id}` */
+  records: Map<string, RecordRow>;
+  truncatedAt: string;
+}
+
+export const OPENING_ID = '_all';
+export const recKey = (t: string, id: string) => `${t}/${id}`;
+
+export function emptyState(): State {
+  return { records: new Map(), truncatedAt: '' };
+}
+
+export function commitId(hlc: string, seq: number): string {
+  return `c-${hlc}-${seq}`;
+}
+
+/** Tên file commit → thiết bị, số thứ tự, HLC. */
+export function parseCommitName(name: string): { id: string; hlc: string; device: string; seq: number } | null {
+  const m = /^c-([0-9a-f]{12}-[0-9a-f]{3,}-([A-Za-z0-9_]+))-(\d+)(?:\.json)?$/.exec(name);
+  return m ? { id: `c-${m[1]}-${m[3]}`, hlc: m[1], device: m[2], seq: Number(m[3]) } : null;
+}
+
+export interface ApplyResult {
+  /** Bản ghi đã đổi (để ghi xuống máy) */
+  changed: RecordRow[];
+  /** Khoá bản ghi bị xoá hẳn (truncate) */
+  dropped: string[];
+  truncated: boolean;
+}
+
+function lww(state: State, row: RecordRow, out: ApplyResult): void {
+  if (row.t !== 'company' && state.truncatedAt && row.hlc < state.truncatedAt) return;
+  const k = recKey(row.t, row.id);
+  const cur = state.records.get(k);
+  if (cur && cur.hlc > row.hlc) return;
+  state.records.set(k, row);
+  out.changed.push(row);
+}
+
+/** Áp một commit vào trạng thái (sửa tại chỗ). */
+export function applyCommit(state: State, commit: Pick<Commit, 'hlc' | 'ops'>): ApplyResult {
+  const out: ApplyResult = { changed: [], dropped: [], truncated: false };
+  const hlc = commit.hlc;
+  for (const op of commit.ops) {
+    switch (op.op) {
+      case 'put':
+        lww(state, { t: op.t, id: op.id, hlc, data: op.data }, out);
+        break;
+      case 'del':
+        lww(state, { t: op.t, id: op.id, hlc, deleted: true }, out);
+        break;
+      case 'patch':
+        for (const [field, v] of Object.entries(op.data)) {
+          if (v === undefined) continue;
+          lww(state, op.t === 'company' ? { t: 'company', id: field, hlc, data: { v } } : { t: op.t, id: `${op.id ?? 'main'}.${field}`, hlc, data: { v } }, out);
+        }
+        break;
+      case 'replace':
+        lww(state, { t: op.t, id: OPENING_ID, hlc, data: { rows: op.data } }, out);
+        break;
+      case 'truncate':
+        if (hlc <= state.truncatedAt) break;
+        state.truncatedAt = hlc;
+        out.truncated = true;
+        for (const [k, r] of state.records) {
+          if (r.t === 'company' || r.hlc >= hlc) continue;
+          state.records.delete(k);
+          out.dropped.push(k);
+        }
+        break;
+    }
+  }
+  return out;
+}
+
+/** Gộp bản ghi từ snapshot (cũng theo LWW, nên gộp vào máy đã có dữ liệu vẫn đúng). */
+export function mergeRecords(state: State, rows: RecordRow[], truncatedAt = ''): ApplyResult {
+  const out: ApplyResult = { changed: [], dropped: [], truncated: false };
+  if (truncatedAt > state.truncatedAt) {
+    state.truncatedAt = truncatedAt;
+    out.truncated = true;
+    for (const [k, r] of state.records) {
+      if (r.t === 'company' || r.hlc >= truncatedAt) continue;
+      state.records.delete(k);
+      out.dropped.push(k);
+    }
+  }
+  for (const r of rows) lww(state, r, out);
+  return out;
+}
+
+/** Bản ghi còn sống của một bảng. */
+export function liveRows(state: State, t: StoreTable): RecordRow[] {
+  const out: RecordRow[] = [];
+  for (const r of state.records.values()) if (r.t === t && !r.deleted && r.data) out.push(r);
+  return out;
+}
+
+export function liveData(state: State, t: StoreTable, id: string): Rec | undefined {
+  const r = state.records.get(recKey(t, id));
+  return r && !r.deleted ? r.data : undefined;
+}
+
+/** Bỏ các trường undefined (JSON không giữ, và để so sánh ổn định). */
+export function clean<T extends Rec>(x: T): T {
+  const out: Rec = {};
+  for (const [k, v] of Object.entries(x)) if (v !== undefined) out[k] = v;
+  return out as T;
+}

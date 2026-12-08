@@ -10,3 +10,4 @@ export * from './xlsx.ts';
 export * from './xlsx-read.ts';
 export * from './local/index.ts';
 export * from './accounting/index.ts';
+export * from './store/index.ts';

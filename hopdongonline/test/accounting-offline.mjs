@@ -1,5 +1,5 @@
-// Kiểm thử trang "Kế toán" ở chế độ offline (không Google): lần đầu tự vào dùng thử (sổ trong trình duyệt, công ty mẫu),
-// "Lưu ra Desktop" chép sang thư mục trên máy → sổ là file Desktop/HopDongOnline/Ke_toan/So_ke_toan.xlsx.
+// Kiểm thử trang "Kế toán" ở chế độ offline (không Google): lần đầu tự vào dùng thử (sổ JSON trong trình duyệt, công ty mẫu
+// + dữ liệu mẫu), "Lưu ra Desktop" chép sang thư mục trên máy → sổ là Desktop/HopDongOnline/.data/book-<id>/ (task5.md).
 // Chromium headless không bấm được hộp chọn thư mục, nên "Desktop" là thư mục trong OPFS — cùng API
 // FileSystemDirectoryHandle như thư mục người dùng chọn bằng showDirectoryPicker.
 // Chạy: node test/accounting-offline.mjs
@@ -95,26 +95,42 @@ try {
       await walk(d, '');
       return out.sort();
     }, STORE);
-  /** Đọc sổ .xlsx bằng chính bộ đọc của app: { tab: rows } */
-  const readBookXlsx = async () => {
-    const bytes = await readOpfs('Ke_toan/So_ke_toan.xlsx');
-    assert.ok(bytes, 'có file Ke_toan/So_ke_toan.xlsx');
-    return page.evaluate(async (b) => Object.fromEntries((await DocVault.readXlsx(new Uint8Array(b))).map((s) => [s.name, s.rows])), bytes);
-  };
-  const dataRows = (book, tab) => (book[tab] || []).slice(1).filter((r) => r && r.some((v) => v !== ''));
+  /** Sổ đang mở trên trang (JsonStore của app). */
+  const bookNow = () =>
+    page.evaluate(() => {
+      const b = ACC.book.store.bookSync();
+      return { company: b.company.name, shareholders: b.shareholders.length, contributions: b.contributions.length, invoices: b.invoices.length, payments: b.payments.length, others: b.others.length, demo: ACC.book.store.hasDemo(), pending: ACC.book.store.status.pending };
+    });
+  const commitFiles = async () => (await listOpfs()).filter((p) => /^\.data\/book-[^/]+\/commits\/c-.+\.json$/.test(p));
 
-  // ---------- 0. lần đầu, chưa kết nối Drive: tự vào dùng thử, tự tạo sổ với công ty mẫu (không phải điền gì) ----------
+  // ---------- 0. lần đầu, chưa kết nối Drive: tự vào dùng thử, tự tạo sổ với công ty mẫu + dữ liệu mẫu (không phải điền gì) ----------
   await page.goto(`${BASE}/`);
+  await page.evaluate(() => localStorage.setItem('hdo-acc-full', '1')); // chế độ kế toán đầy đủ (mặc định là đơn giản)
   await page.goto(`${BASE}/?embed=acc#/acc`);
   await waitText('Dùng thử', 20000, '[data-el=sub]');
   await waitText(SAMPLE, 15000, '[data-el=sub]');
-  assert.match(await page.$eval('[data-el=sub]', (e) => e.innerText), /Đang dùng thông tin công ty mẫu/);
+  await waitText('dữ liệu mẫu', 15000, '[data-el=demo]');
   assert.ok(await page.$('.acc-nav a[href="#/acc/stock"]'), 'công ty mẫu bật cả thương mại → có tab Kho');
-  const trialBook = await page.evaluate(async () => {
-    const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('ke-toan-dung-thu')).getDirectoryHandle('Ke_toan');
-    return (await (await d.getFileHandle('So_ke_toan.xlsx')).getFile()).size;
+  await page.waitForFunction(() => /Đã lưu trong trình duyệt/.test((document.querySelector('[data-el=sync]') || {}).textContent || ''), { timeout: 15000 });
+  let b = await bookNow();
+  assert.ok(b.demo && b.invoices >= 8 && b.shareholders === 2, `dữ liệu mẫu: ${JSON.stringify(b)}`);
+  const trialFiles = await page.evaluate(async () => {
+    const out = [];
+    const walk = async (d, pre) => {
+      for await (const h of d.values()) h.kind === 'directory' ? await walk(h, `${pre}${h.name}/`) : out.push(pre + h.name);
+    };
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('ke-toan-dung-thu'), '');
+    return out;
   });
-  assert.ok(trialBook > 0, 'sổ dùng thử nằm trong trình duyệt');
+  assert.ok(trialFiles.some((p) => /^\.data\/book-[^/]+\/book\.json$/.test(p)), `sổ JSON dùng thử nằm trong trình duyệt: ${trialFiles.join(', ')}`);
+  assert.ok(!trialFiles.some((p) => /So_ke_toan\.xlsx$/.test(p)), 'không còn file So_ke_toan.xlsx');
+  // Tổng quan có số liệu mẫu, Xoá dữ liệu mẫu ở thanh báo
+  await click('[data-el=demo] [data-act=demo-del]');
+  await toastOk('Đã xoá');
+  await waitText(SAMPLE, 15000, '[data-el=sub]');
+  b = await bookNow();
+  assert.deepEqual([b.demo, b.invoices, b.shareholders, b.others], [false, 0, 0, 0], 'xoá hết dữ liệu mẫu');
+  assert.equal(await page.$eval('[data-el=demo]', (e) => e.innerText.trim()), '');
   // nhập một thành viên trong lúc dùng thử — phải còn sau khi lưu ra Desktop
   await page.goto(`${BASE}/?embed=acc#/acc/capital`);
   await waitText('Chưa có thành viên nào');
@@ -130,17 +146,23 @@ try {
     await accUseFolder(await (await navigator.storage.getDirectory()).getDirectoryHandle('Desktop', { create: true }));
   });
   await page.goto(`${BASE}/?embed=acc#/acc/setup`);
-  await waitText('Offline · sổ là file', 15000, '[data-el=sub]');
-  assert.match(await page.$eval('[data-el=sub]', (e) => e.innerText), /HopDongOnline\/Ke_toan\/So_ke_toan\.xlsx/);
-  assert.match(await page.$eval('#view', (v) => v.innerText), /Bản offline không chia sẻ qua app được/);
+  await waitText('Offline · sổ lưu trong thư mục', 15000, '[data-el=sub]');
+  assert.match(await page.$eval('[data-el=sub]', (e) => e.innerText), /HopDongOnline\/\.data/);
+  const setupText = await page.$eval('#view', (v) => v.innerText);
+  assert.match(setupText, /Bản offline không chia sẻ qua app được/);
+  assert.match(setupText, /Tạo dữ liệu mẫu/);
+  assert.match(setupText, /Xoá toàn bộ dữ liệu/);
+  assert.doesNotMatch(setupText, /Dựng lại tab thiếu|Làm lại sổ mới/);
+  const chips = await page.$$eval('[data-el=sync]', (els) => els.map((e) => e.textContent));
+  assert.ok(chips.length === 2 && chips.every((t) => /Đã lưu vào thư mục/.test(t)), `chấm đồng bộ ở đầu trang và Thiết lập: ${JSON.stringify(chips)}`);
   const files = await listOpfs();
-  assert.ok(files.includes('Ke_toan/So_ke_toan.xlsx'), files.join(', '));
+  assert.ok(files.some((p) => /^\.data\/book-[^/]+\/book\.json$/.test(p)), files.join(', '));
   assert.ok(files.includes('_docvault_config.json'), 'vị trí sổ ghi vào _docvault_config.json');
   assert.ok(files.includes('.docvault-local.json'), 'metadata offline');
-  let book = await readBookXlsx();
-  for (const t of ['_Cong_ty', 'Co_dong', 'Gop_von', 'Hoa_don_vao', 'Hoa_don_ra', 'Thanh_toan', 'But_toan', 'Nhat_ky']) assert.ok(book[t], `có tab ${t}`);
-  assert.ok(book._Cong_ty.some((r) => r[1] === SAMPLE), 'tên công ty mẫu trong file Excel');
-  assert.equal(dataRows(book, 'Co_dong').length, 1, 'thành viên nhập lúc dùng thử đã chép sang');
+  b = await bookNow();
+  assert.equal(b.company, SAMPLE);
+  assert.equal(b.shareholders, 1, 'thành viên nhập lúc dùng thử đã chép sang');
+  assert.equal(b.demo, false, 'dữ liệu mẫu đã xoá không quay lại');
 
   // ---------- 2. thành viên & góp vốn ----------
   await page.goto(`${BASE}/?embed=acc#/acc/capital`);
@@ -169,12 +191,12 @@ try {
   await click('.modal [data-act=save]');
   await toastOk('Đã ghi 1 hoá đơn');
   await waitText('CÔNG TY TNHH BÁN HÀNG & DỊCH VỤ');
-  const xmlRel = (await listOpfs()).find((p) => /^Ke_toan\/2026\/Q1\/Hoa_don_vao\/.+\.xml$/.test(p));
-  assert.ok(xmlRel, 'file XML trong Ke_toan/2026/Q1/Hoa_don_vao');
+  const xmlRel = (await listOpfs()).find((p) => /^(Hop_dong_va_hoa_don|Ke_toan)\/2026\/Q1\/(Hoa_don_vao\/)?.+\.xml$/.test(p));
+  assert.ok(xmlRel, `file XML trong <thư mục chứng từ>/2026/Q1: ${(await listOpfs()).filter((p) => !p.startsWith(".data")).join(", ")}`);
   assert.equal(Buffer.from(await readOpfs(xmlRel)).toString('utf8'), XML_IN);
-  book = await readBookXlsx();
-  assert.equal(dataRows(book, 'Hoa_don_vao').length, 1);
-  assert.equal(dataRows(book, 'Thanh_toan').length, 1);
+  b = await bookNow();
+  assert.equal(b.invoices, 1);
+  assert.equal(b.payments, 1);
   const link = await page.$eval('a[href^="#/local-file/"]', (a) => a.getAttribute('href'));
   assert.equal(decodeURI(link.slice('#/local-file/'.length)), xmlRel);
   const popup = new Promise((r) => browser.once('targetcreated', r));
@@ -185,56 +207,57 @@ try {
   const popupPage = await target.page();
   if (popupPage) await popupPage.close();
   await page.bringToFront();
+  // mọi khoản đã ghi thành commit trong thư mục (hàng đợi trống)
+  await page.waitForFunction(() => ACC.book.store.status.pending === 0, { timeout: 15000 });
+  const nCommits = (await commitFiles()).length;
+  assert.ok(nCommits >= 4, `có commit trong .data/book-*/commits (${nCommits})`);
 
-  // ---------- 4. "sửa trong Excel": đổi tên công ty trong file, bấm Tải lại ----------
+  // ---------- 4. máy khác / xoá dữ liệu trình duyệt: IndexedDB trống → dựng lại sổ từ thư mục ----------
   await page.evaluate(async () => {
-    let d = await navigator.storage.getDirectory();
-    for (const s of ['Desktop', 'HopDongOnline', 'Ke_toan']) d = await d.getDirectoryHandle(s);
-    const fh = await d.getFileHandle('So_ke_toan.xlsx');
-    const sheets = await DocVault.readXlsx(new Uint8Array(await (await fh.getFile()).arrayBuffer()));
-    const co = sheets.find((s) => s.name === '_Cong_ty');
-    co.rows.find((r) => r[1] === 'Công ty mẫu (sửa ở Thiết lập)')[1] = 'Công ty sửa trong Excel';
-    await new Promise((r) => setTimeout(r, 20)); // để thời điểm sửa khác
-    const w = await fh.createWritable();
-    await w.write(DocVault.buildXlsx(sheets.map((s) => ({ name: s.name, rows: s.rows }))));
-    await w.close();
+    accStopSync();
+    const dbs = await indexedDB.databases();
+    for (const d of dbs) if (d.name && d.name.startsWith('docvault-book-local-')) await new Promise((r) => { const q = indexedDB.deleteDatabase(d.name); q.onsuccess = q.onerror = q.onblocked = r; });
   });
-  await page.goto(`${BASE}/?embed=acc#/acc`);
-  await click('[data-act=reload]');
-  await waitText('Công ty sửa trong Excel', 15000, '[data-el=sub]');
-
-  // ---------- 5. Excel đang mở file (có ~$So_ke_toan.xlsx): báo đóng Excel, sổ không đổi ----------
-  await page.evaluate(async () => {
-    let d = await navigator.storage.getDirectory();
-    for (const s of ['Desktop', 'HopDongOnline', 'Ke_toan']) d = await d.getDirectoryHandle(s);
-    const w = await (await d.getFileHandle('~$So_ke_toan.xlsx', { create: true })).createWritable();
-    await w.write('lock');
-    await w.close();
-  });
+  await page.goto(`${BASE}/`);
   await page.goto(`${BASE}/?embed=acc#/acc/capital`);
   await waitText('Nguyễn Văn A');
-  await click('[data-act=contrib]');
-  await page.waitForSelector('[data-el=g]');
-  await setVal('[data-el=g] input[name=date]', '2026-02-10');
-  await page.type('[data-el=g] input[name=amount]', '100000000');
-  await page.click('[data-el=g] button[type=submit]');
-  await toastOk('đang mở trong Excel');
-  book = await readBookXlsx();
-  assert.equal(dataRows(book, 'Gop_von').length, 1, 'không ghi khi Excel đang mở');
-  // đóng Excel → ghi lại được
-  await page.evaluate(async () => {
-    let d = await navigator.storage.getDirectory();
-    for (const s of ['Desktop', 'HopDongOnline', 'Ke_toan']) d = await d.getDirectoryHandle(s);
-    await d.removeEntry('~$So_ke_toan.xlsx');
+  b = await bookNow();
+  assert.deepEqual([b.company, b.shareholders, b.contributions, b.invoices, b.payments, b.demo], [SAMPLE, 1, 1, 1, 1, false], `dựng lại từ thư mục: ${JSON.stringify(b)}`);
+
+  // ---------- 5. Xuất Excel: file đọc được, có các tab chính ----------
+  await page.evaluate(() => {
+    window.__dl = [];
+    accDownload = (bytes, name) => window.__dl.push({ name, bytes: [...bytes] });
   });
-  await page.click('[data-el=g] button[type=submit]');
-  await waitText('100.000.000');
-  book = await readBookXlsx();
-  assert.equal(dataRows(book, 'Gop_von').length, 2);
+  await click('[data-act=export]');
+  await page.waitForSelector('[data-el=exp]');
+  await page.click('[data-el=exp] input[name=scope][value=full]');
+  await page.click('[data-el=exp] button[type=submit]');
+  await toastOk('Đã tạo');
+  const dl = await page.evaluate(async () => {
+    const d = window.__dl[0];
+    const sheets = await DocVault.readXlsx(new Uint8Array(d.bytes));
+    return { name: d.name, tabs: sheets.map((s) => s.name), inv: (sheets.find((s) => /Hoá đơn vào/.test(s.name)) || { rows: [] }).rows.length };
+  });
+  assert.match(dl.name, /\.xlsx$/);
+  for (const t of ['Thông tin', 'Thu chi', 'Tổng hợp tháng', 'Sổ nhật ký chung', 'Cân đối số phát sinh']) assert.ok(dl.tabs.some((x) => x.startsWith(t)), `có tab ${t}: ${dl.tabs.join(', ')}`);
+  assert.ok(dl.inv >= 2, 'tab hoá đơn vào có dòng hoá đơn');
 
   // ---------- 6. báo cáo chạy trên sổ offline ----------
   await page.goto(`${BASE}/?embed=acc#/acc/reports?p=q:2026:1`);
   await waitText('BÁO CÁO TÌNH HÌNH TÀI CHÍNH');
+
+  // ---------- 7. Xoá toàn bộ dữ liệu (gõ XOA): giữ thông tin công ty, không tạo lại dữ liệu mẫu ----------
+  await page.goto(`${BASE}/?embed=acc#/acc/setup`);
+  await click('[data-act=truncate]');
+  await page.waitForSelector('.modal input[name=confirm]');
+  await page.type('.modal input[name=confirm]', 'XOA');
+  await click('.modal [data-act=ok]');
+  await toastOk('Đã xoá toàn bộ dữ liệu');
+  await waitText(SAMPLE, 15000, '[data-el=sub]');
+  b = await bookNow();
+  assert.deepEqual([b.company, b.shareholders, b.contributions, b.invoices, b.payments, b.demo], [SAMPLE, 0, 0, 0, 0, false], `sau khi xoá toàn bộ: ${JSON.stringify(b)}`);
+  assert.ok(xmlRel && (await readOpfs(xmlRel)), 'file chứng từ vẫn còn');
 
   assert.deepEqual(errors, [], 'không có lỗi JS trên trang');
   console.log('accounting offline web: OK');

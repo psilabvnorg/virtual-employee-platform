@@ -9,6 +9,7 @@ import { invoiceProblem } from './build.ts';
 import { accountingSettingsOf, saveAccountingSettings } from './flow.ts';
 import { postOther, TAB } from './posting.ts';
 import { type AccountingClient, type AccountingSettings, invoiceRow, TABLES } from './sheets.ts';
+import type { AccountingStore } from './store.ts';
 import { transactionLog, type TxLogRow } from './txlog.ts';
 import { type Book, type CompanySettings, DEFAULT_VAT_RATE, defaultCompany, type Invoice, type OtherTx, type VatRate } from './types.ts';
 
@@ -142,8 +143,8 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput): Cas
   return out;
 }
 
-/** Ghi khoản thu / chi vào sổ. Gọi lại với cùng input.id không ghi trùng (cột ID). */
-export async function appendCashTx(acc: AccountingClient, spreadsheetId: string, company: CompanySettings, input: CashTxInput, source = 'web'): Promise<CashTxRecords> {
+/** Ghi khoản thu / chi vào sổ (JsonStore: một commit). Gọi lại với cùng input.id không ghi trùng (theo ID). */
+export async function appendCashTx(acc: Pick<AccountingStore, 'append'>, spreadsheetId: string, company: CompanySettings, input: CashTxInput, source = 'web'): Promise<CashTxRecords> {
   const r = cashTxRecords(company, input);
   if (r.purchases.length) await acc.append(spreadsheetId, 'purchases', r.purchases, source);
   if (r.sales.length) await acc.append(spreadsheetId, 'sales', r.sales, source);

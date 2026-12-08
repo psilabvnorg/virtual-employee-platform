@@ -2,9 +2,10 @@
 // Một workbook nhiều sheet; ô là chữ hoặc số; vài kiểu định dạng có sẵn (đậm, tiền #,##0, tiêu đề…).
 // Nén ZIP kiểu "store" (không nén) — file lớn hơn một chút nhưng Excel / Google Sheets / LibreOffice đều mở được.
 
-export type XlsxStyle = 'bold' | 'money' | 'moneyBold' | 'title' | 'italic' | 'header' | 'wrap' | 'moneyItalic' | 'date' | 'datetime';
+export type XlsxStyle = 'bold' | 'money' | 'moneyBold' | 'title' | 'italic' | 'header' | 'wrap' | 'moneyItalic' | 'date' | 'datetime' | 'link';
 export type XlsxValue = string | number | boolean | null | undefined;
-export type XlsxCell = XlsxValue | { v: XlsxValue; s?: XlsxStyle };
+/** href: ô là link bấm được (mở trang web / file trên Drive). */
+export type XlsxCell = XlsxValue | { v: XlsxValue; s?: XlsxStyle; href?: string };
 
 export interface XlsxSheet {
   name: string;
@@ -17,7 +18,7 @@ export interface XlsxSheet {
   freezeRows?: number;
 }
 
-const STYLE_ID: Record<XlsxStyle, number> = { bold: 1, money: 2, moneyBold: 3, title: 4, italic: 5, header: 6, wrap: 7, moneyItalic: 8, date: 9, datetime: 10 };
+const STYLE_ID: Record<XlsxStyle, number> = { bold: 1, money: 2, moneyBold: 3, title: 4, italic: 5, header: 6, wrap: 7, moneyItalic: 8, date: 9, datetime: 10, link: 11 };
 
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
@@ -33,12 +34,28 @@ export function colName(i: number): string {
   return s;
 }
 
+/** Link trong một sheet: ô → URL (ghi vào xl/worksheets/_rels/sheetN.xml.rels). */
+function sheetLinks(sh: XlsxSheet): { ref: string; href: string }[] {
+  const out: { ref: string; href: string }[] = [];
+  sh.rows.forEach((row, r) =>
+    row.forEach((cell, c) => {
+      if (cell === null || typeof cell !== 'object' || !cell.href || !/^(https?|mailto):/i.test(cell.href)) return;
+      if (cell.v === null || cell.v === undefined || cell.v === '') return;
+      out.push({ ref: `${colName(c)}${r + 1}`, href: cell.href });
+    }),
+  );
+  return out;
+}
+
 function sheetXml(sh: XlsxSheet): string {
+  const links = sheetLinks(sh);
   const rows = sh.rows
     .map((row, r) => {
       const cells = row
         .map((cell, c) => {
-          const { v, s } = cell !== null && typeof cell === 'object' ? cell : { v: cell, s: undefined };
+          const o = cell !== null && typeof cell === 'object' ? cell : { v: cell, s: undefined, href: undefined };
+          const v = o.v;
+          const s: XlsxStyle | undefined = o.s ?? (o.href ? 'link' : undefined);
           if (v === null || v === undefined || v === '') return s ? `<c r="${colName(c)}${r + 1}" s="${STYLE_ID[s]}"/>` : '';
           const ref = `${colName(c)}${r + 1}`;
           const st = s ? ` s="${STYLE_ID[s]}"` : typeof v === 'number' && Number.isInteger(v) && Math.abs(v) >= 1000 ? ' s="2"' : '';
@@ -55,17 +72,18 @@ function sheetXml(sh: XlsxSheet): string {
     ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${sh.freezeRows}" topLeftCell="A${sh.freezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
     : '';
   const merges = sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '';
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${pane}${cols}<sheetData>${rows}</sheetData>${merges}</worksheet>`;
+  const hyper = links.length ? `<hyperlinks>${links.map((l, i) => `<hyperlink ref="${l.ref}" r:id="rIdL${i + 1}"/>`).join('')}</hyperlinks>` : '';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${pane}${cols}<sheetData>${rows}</sheetData>${merges}${hyper}</worksheet>`;
 }
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0;-#,##0;&quot;-&quot;"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy hh:mm"/></numFmts>
-<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><i/><sz val="11"/><name val="Calibri"/></font></fonts>
+<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><i/><sz val="11"/><name val="Calibri"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF7"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="11">
+<cellXfs count="12">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
@@ -77,6 +95,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="164" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>
 <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
 <xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 </cellXfs>
 </styleSheet>`;
 
@@ -116,6 +135,15 @@ export function buildXlsx(sheets: XlsxSheet[]): Uint8Array {
     ],
     ['xl/styles.xml', STYLES],
     ...sheets.map((s, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)]),
+
+    ...sheets.flatMap((s, i): [string, string][] => {
+      const links = sheetLinks(s);
+      if (!links.length) return [];
+      const rels = links
+        .map((l, k) => `<Relationship Id="rIdL${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(l.href)}" TargetMode="External"/>`)
+        .join('');
+      return [[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`]];
+    }),
   ];
   return zipStore(files.map(([name, text]) => [name, new TextEncoder().encode(text)]));
 }

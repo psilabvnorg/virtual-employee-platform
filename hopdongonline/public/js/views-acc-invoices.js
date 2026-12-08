@@ -172,7 +172,7 @@ async function accSaveDrafts(a, drafts, onProgress = () => {}) {
     }
     if (d.pay) payments.push({ id: C.newId('pt_'), date: d.payDate || inv.date, invoiceId: inv.id, amount: inv.total, cashAccount: d.pay });
   }
-  onProgress('Đang ghi vào Google Sheets…');
+  onProgress('Đang ghi sổ…');
   const acc = a.ctx.acc;
   let dups = 0;
   if (invRows.in.length) dups += (await acc.append(a.sid, 'purchases', invRows.in)).duplicates;
@@ -305,12 +305,13 @@ async function viewAccInvoices(root, params, query) {
     more.open = false;
     fn();
   };
-  $('[data-act=photo]', body).onclick = () => accPhotoInvoiceModal(a, dir);
-  $('[data-act=xml]', body).onclick = pick(() => accXmlModal(a, dir));
-  $('[data-act=manual]', body).onclick = pick(() => accInvoiceForm(a, dir, null));
-  $('[data-act=paste]', body).onclick = pick(() => accPasteModal(a, dir));
-  if (a.canEdit && query.add === 'photo') accPhotoInvoiceModal(a, dir);
-  if (a.canEdit && query.add === 'xml') accXmlModal(a, dir);
+  const gate = (fn) => () => accDemoGate(a).then((ok) => ok && fn());
+  $('[data-act=photo]', body).onclick = gate(() => accPhotoInvoiceModal(a, dir));
+  $('[data-act=xml]', body).onclick = pick(gate(() => accXmlModal(a, dir)));
+  $('[data-act=manual]', body).onclick = pick(gate(() => accInvoiceForm(a, dir, null)));
+  $('[data-act=paste]', body).onclick = pick(gate(() => accPasteModal(a, dir)));
+  if (a.canEdit && query.add === 'photo') gate(() => accPhotoInvoiceModal(a, dir))();
+  if (a.canEdit && query.add === 'xml') gate(() => accXmlModal(a, dir))();
 }
 
 // ---------- thêm hoá đơn: 1 màn hình — ảnh / PDF + số tiền ----------

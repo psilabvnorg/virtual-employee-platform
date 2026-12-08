@@ -1,5 +1,6 @@
 // Kiểm thử trang "Kế toán" trên web (bản lite) bằng Chromium thật, với Google Drive + Sheets giả lập.
-// Luồng: tạo sổ → thành viên & góp vốn → nhập hoá đơn XML (đầu vào) → nhập tay hoá đơn đầu ra có dòng hàng → thu tiền
+// Sổ là nhật ký commit JSON trong PSI_DOCS/.data/book-<id>/ (task5.md).
+// Luồng: sổ tự tạo (công ty mẫu + dữ liệu mẫu) → xoá mẫu, nhập thông tin công ty → thành viên & góp vốn → nhập hoá đơn XML (đầu vào) → nhập tay hoá đơn đầu ra có dòng hàng → thu tiền
 // → thu chi khác → TSCĐ → báo cáo (bấm xuống bút toán) → khoá sổ → bản chốt → chặn sửa kỳ đã khoá → giám đốc chỉ xem.
 // Chạy: node --experimental-strip-types --no-warnings test/accounting.mjs
 import assert from 'node:assert/strict';
@@ -67,6 +68,7 @@ try {
   await page.evaluate(() => {
     sessionStorage.setItem('hdo-lite-token', JSON.stringify({ token: 'good', exp: Date.now() + 3600e3 }));
     localStorage.setItem('hdo-lite-drive', '1');
+    localStorage.setItem('hdo-acc-full', '1'); // chế độ kế toán đầy đủ (mặc định là đơn giản)
   });
   const viewText = () => page.$eval('#view', (v) => v.innerText);
   const waitText = (text, timeout = 15000, sel = '#view') =>
@@ -86,30 +88,53 @@ try {
     await page.waitForSelector(sel, { visible: true });
     await page.click(sel);
   };
-  const sheet = (sid, title) => g.books.get(sid).sheets.find((s) => s.title === title);
-  const dataRows = (sid, title) => (sheet(sid, title)?.rows || []).slice(1).filter((r) => r && r.some((c) => c && c.v !== undefined && c.v !== ''));
+  /** Sổ đang mở trên trang (JsonStore của app), sau khi đã gửi hết lên Drive. */
+  const bookNow = async () => {
+    await page.waitForFunction(() => ACC.book && ACC.book.store.status.pending === 0, { timeout: 15000 });
+    return page.evaluate(() => {
+      const s = ACC.book.store;
+      const b = s.bookSync();
+      return { company: b.company, shareholders: b.shareholders.length, contributions: b.contributions.length, invoices: b.invoices.length, lines: b.invoices.reduce((n, i) => n + (i.lines || []).length, 0), payments: b.payments.length, demo: s.hasDemo(), reports: s.reports().map((r) => r.id) };
+    });
+  };
+  const commitFiles = () => [...g.drive.files.values()].filter((f) => /^c-.+\.json$/.test(f.name));
 
-  // ---------- 1. tạo sổ ----------
+  // ---------- 1. sổ tự tạo: công ty mẫu + dữ liệu mẫu → xoá mẫu, nhập thông tin công ty ----------
   await page.goto(`${BASE}/?embed=acc#/acc`);
-  await waitText('Tạo sổ kế toán');
-  await page.waitForSelector('[data-el=create] button[type=submit]:not([disabled])');
-  await page.type('[data-el=create] input[name=name]', 'Công ty TNHH Mẫu A');
-  await page.type('[data-el=create] input[name=taxCode]', '0100000001');
-  await page.type('[data-el=create] input[name=charterCapital]', '500000000');
-  assert.equal(await page.$eval('[data-el=create] input[name=charterCapital]', (i) => i.value), '500.000.000');
-  await setVal('[data-el=create] input[name=foundedDate]', '2026-01-05');
-  await setVal('[data-el=create] input[name=startDate]', '2026-01-01');
-  await page.click('[data-el=create] input[name=trade]');
-  await page.click('[data-el=create] button[type=submit]');
-  await waitText('Việc cần làm sau khi tạo sổ');
-  const bookFile = [...g.drive.files.values()].find((f) => f.mimeType === 'application/vnd.google-apps.spreadsheet' && f.appProperties?.docvaultAccounting === '1');
-  assert.ok(bookFile, 'đã tạo file sổ kế toán');
-  assert.equal(g.drive.pathOf(bookFile.id), 'PSI_DOCS/Ke_toan/So_ke_toan');
-  const sid = bookFile.id;
+  await waitText('dữ liệu mẫu', 20000, '[data-el=demo]');
+  const bookDir = [...g.drive.files.values()].find((f) => f.appProperties?.dvKind === 'book');
+  assert.ok(bookDir, 'đã tạo thư mục sổ');
+  assert.match(g.drive.pathOf(bookDir.id), /^PSI_DOCS\/\.data\/book-[\w-]+$/);
+  assert.ok(![...g.drive.files.values()].some((f) => f.mimeType === 'application/vnd.google-apps.spreadsheet'), 'không tạo Google Sheets');
+  const sid = bookDir.id;
   const cfg = JSON.parse(Buffer.from([...g.drive.files.values()].find((f) => f.name === '_docvault_config.json').content).toString());
-  assert.equal(cfg.accounting.spreadsheetId, sid, 'vị trí sổ ghi vào _docvault_config.json');
-  for (const t of ['_Cong_ty', 'Co_dong', 'Gop_von', 'Hoa_don_vao', 'Hoa_don_ra', 'Hoa_don_dong', 'Thanh_toan', 'TSCD', 'Tra_truoc', 'Thu_chi_khac', 'But_toan', 'So_du_dau_ky', 'Nhat_ky', 'Mat_hang', 'Kho_phat_sinh']) assert.ok(sheet(sid, t), `có tab ${t}`);
-  assert.match(await viewText(), /Công ty TNHH Mẫu A/);
+  assert.equal(cfg.accounting.spreadsheetId, sid, 'cấu hình trỏ tới thư mục sổ (app cũ báo lỗi thay vì tạo sổ Sheets mới)');
+  assert.equal(cfg.accounting.store, 'json');
+  let b = await bookNow();
+  assert.ok(b.demo && b.invoices >= 8, 'có dữ liệu mẫu');
+  assert.equal(commitFiles().length, 1, 'tạo sổ + dữ liệu mẫu = một commit trên Drive');
+  await click('[data-el=demo] [data-act=demo-del]');
+  await toastOk('Đã xoá');
+  b = await bookNow();
+  assert.deepEqual([b.demo, b.invoices, b.shareholders], [false, 0, 0]);
+  await page.goto(`${BASE}/?embed=acc#/acc/setup`);
+  await page.waitForSelector('[data-el=company] input[name=name]');
+  await setVal('[data-el=company] input[name=name]', 'Công ty TNHH Mẫu A');
+  await page.type('[data-el=company] input[name=taxCode]', '0100000001');
+  await setVal('[data-el=company] input[name=charterCapital]', '');
+  await page.type('[data-el=company] input[name=charterCapital]', '500000000');
+  assert.equal(await page.$eval('[data-el=company] input[name=charterCapital]', (i) => i.value), '500.000.000');
+  await setVal('[data-el=company] input[name=foundedDate]', '2026-01-05');
+  await setVal('[data-el=company] input[name=startDate]', '2026-01-01');
+  await setVal('[data-el=company] select[name=defaultVat]', '10');
+  assert.equal(await page.$eval('[data-el=company] input[name=trade]', (i) => i.checked), true, 'công ty mẫu bật thương mại');
+  await page.click('[data-el=company] button[type=submit]');
+  await toastOk('Đã lưu thông tin công ty');
+  await waitText('Việc cần làm sau khi tạo sổ');
+  assert.match(await page.$eval('[data-el=sub]', (e) => e.innerText), /Công ty TNHH Mẫu A/);
+  b = await bookNow();
+  assert.deepEqual([b.company.name, b.company.taxCode, b.company.charterCapital, b.company.startDate], ['Công ty TNHH Mẫu A', '0100000001', 500000000, '20260101']);
+  assert.equal(String(b.company.defaultVat), '10');
 
   // ---------- 2. thành viên & góp vốn ----------
   await page.goto(`${BASE}/?embed=acc#/acc/capital`);
@@ -150,10 +175,9 @@ try {
   await waitText('CÔNG TY TNHH BÁN HÀNG & DỊCH VỤ');
   const xmlFile = [...g.drive.files.values()].find((f) => f.appProperties?.ketoan_hd && f.mimeType === 'application/xml');
   assert.ok(xmlFile, 'file XML lên Drive');
-  assert.match(g.drive.pathOf(xmlFile.id), /^PSI_DOCS\/Ke_toan\/2026\/Q1\/Hoa_don_vao\/20260315_1c26taa_123_cong_ty_tnhh_ban_hang_dich_vu\.xml$/);
-  assert.equal(dataRows(sid, 'Hoa_don_vao').length, 1);
-  assert.equal(dataRows(sid, 'Hoa_don_dong').length, 1);
-  assert.equal(dataRows(sid, 'Thanh_toan').length, 1);
+  assert.match(g.drive.pathOf(xmlFile.id), /^PSI_DOCS\/(Hop_dong_va_hoa_don|Ke_toan)\/2026\/Q1\/.+\.xml$/);
+  b = await bookNow();
+  assert.deepEqual([b.invoices, b.lines, b.payments], [1, 1, 1]);
   // nhập lại cùng XML → báo đã có, không cho ghi
   await click('.acc-more > summary');
   await click('[data-act=xml]');
@@ -266,14 +290,13 @@ try {
   await click('[data-act=lock]');
   await page.waitForFunction(() => location.hash.startsWith('#/acc/reports'), { timeout: 20000 });
   await waitText('Kỳ đã khoá sổ — chưa lưu bản chốt');
-  const comp = dataRows(sid, '_Cong_ty').find((r) => r[0].v === 'lockedThrough');
-  assert.ok(comp && comp[1].v, 'đã ghi ngày khoá sổ');
-  assert.ok(dataRows(sid, 'But_toan').length > 10, 'bút toán đã ghi vào tab But_toan');
+  b = await bookNow();
+  assert.equal(b.company.lockedThrough, '20260331', 'đã ghi ngày khoá sổ');
   // bản chốt
   await click('[data-act=snap]');
   await toastOk('Đã lưu bản chốt');
   await waitText('Đã chốt ngày');
-  assert.ok(sheet(sid, 'BC_Q1-2026'), 'có tab BC_Q1-2026');
+  assert.ok((await bookNow()).reports.includes('BC_Q1-2026'), 'số liệu chốt BC_Q1-2026 lưu trong sổ');
   const rep = [...g.drive.files.values()].find((f) => /^BCTC_Q1-2026_/.test(f.name));
   assert.ok(rep, 'file Excel bản chốt');
   assert.match(g.drive.pathOf(rep.id), /^PSI_DOCS\/Ke_toan\/2026\/Bao_cao\//);
@@ -286,11 +309,14 @@ try {
   await page.$$eval('.toast', (els) => els.forEach((e) => e.remove()));
   await click('tr[data-id] [data-act=del]');
   await toastOk('kỳ đã khoá');
-  assert.equal(dataRows(sid, 'Hoa_don_vao').length, 1, 'không xoá được hoá đơn kỳ đã khoá');
+  assert.equal((await bookNow()).invoices, 2, 'không xoá được hoá đơn kỳ đã khoá (1 vào + 1 ra)');
 
-  // ---------- 11. giám đốc (chỉ có quyền xem file sổ) ----------
-  g.drive.files.get(sid).readOnly = true;
+  // ---------- 11. giám đốc (chỉ có quyền xem thư mục sổ) ----------
+  const commitsId = await page.evaluate(() => ACC.book.settings.commitsId);
+  g.drive.files.get(commitsId).readOnly = true;
   await page.evaluate(() => {
+    accStopSync();
+    ACC.book = null;
     ACC.cache = null;
   });
   await page.goto(`${BASE}/?embed=acc#/acc`);

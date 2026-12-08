@@ -10,13 +10,17 @@ interface Props {
   danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Nhãn nút thứ hai (mặc định "Huỷ") */
+  cancelLabel?: string;
+  /** Nút back Android (mặc định = onCancel) — khi nút thứ hai là một lựa chọn chứ không phải "Huỷ" */
+  onDismiss?: () => void;
 }
 
-export function ConfirmDialog({ open, title, message, confirmLabel, danger, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, message, confirmLabel, danger, onConfirm, onCancel, cancelLabel, onDismiss }: Props) {
   const { t } = useTranslation();
   // Nút back Android khi hộp thoại đang mở: đóng hộp thoại.
   useBackInterceptor(() => {
-    onCancel();
+    (onDismiss ?? onCancel)();
     return true;
   }, open);
   if (!open) return null;
@@ -27,7 +31,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel, danger, onCo
         {message && <p className="text-dim text-sm mt-2 leading-relaxed">{message}</p>}
         <div className="flex gap-3 mt-5">
           <button type="button" onClick={onCancel} className="flex-1 min-h-[48px] rounded-2xl bg-muted text-fg2 font-semibold active:opacity-70">
-            {t('cancel')}
+            {cancelLabel ?? t('cancel')}
           </button>
           <button
             type="button"

@@ -6,7 +6,8 @@ import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogl
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
 import { autoCropEnabled, scannerSupported, setAutoCrop } from '../lib/capture';
-import { cachedBook, online as cashOnline, refreshBook, resetCashbook, saveDefaultVat } from '../lib/cashbook';
+import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, truncateAll, useBook } from '../lib/cashbook';
+import { SyncChip } from './CashBook';
 import { DEFAULT_VAT_OPTIONS, defaultVatOf } from 'docvault-core';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GoogleIcon } from '../components/GoogleIcon';
@@ -32,48 +33,37 @@ export default function Settings() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [autoCrop, setAutoCropState] = useState(autoCropEnabled);
-  // Thuế GTGT mặc định của Thu chi: nằm trong sổ chung (web Kế toán → Thiết lập dùng cùng giá trị).
-  const [vat, setVat] = useState(() => defaultVatOf(cachedBook()?.company));
+  // Sổ thu chi / kế toán chung với web: thuế GTGT mặc định, đồng bộ, dữ liệu mẫu, xoá toàn bộ dữ liệu.
+  const { store, book, status } = useBook();
+  const vat = defaultVatOf(book?.company ?? cachedCompany());
   const [vatBusy, setVatBusy] = useState(false);
   const [vatMsg, setVatMsg] = useState('');
-  useEffect(() => {
-    if (!cashOnline()) return;
-    refreshBook()
-      .then((c) => setVat(defaultVatOf(c.company)))
-      .catch(() => {});
-  }, []);
   async function changeVat(rate: string) {
     if (rate === vat || vatBusy) return;
-    if (!cashOnline()) return setVatMsg(t('vat_need_online'));
     setVatBusy(true);
     setVatMsg('');
     try {
       await saveDefaultVat(rate);
-      setVat(rate);
-      setVatMsg(t('vat_saved'));
+      setVatMsg(t(cashOnline() ? 'vat_saved' : 'saved_queued'));
     } catch (err) {
       setVatMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setVatBusy(false);
     }
   }
-  // Làm lại sổ thu chi mới trống (sổ cũ vào Thùng rác Drive).
-  const [showResetCash, setShowResetCash] = useState(false);
-  const [resetBusy, setResetBusy] = useState(false);
-  const [resetMsg, setResetMsg] = useState('');
-  async function doResetCash() {
-    setShowResetCash(false);
-    if (!cashOnline()) return setResetMsg(t('vat_need_online'));
-    setResetBusy(true);
-    setResetMsg('');
+  const [showTruncate, setShowTruncate] = useState(false);
+  const [dataBusy, setDataBusy] = useState('');
+  const [dataMsg, setDataMsg] = useState('');
+  async function dataAction(label: string, fn: () => Promise<unknown>, done: string) {
+    setDataBusy(label);
+    setDataMsg('');
     try {
-      await resetCashbook();
-      setVat(defaultVatOf(cachedBook()?.company));
-      setResetMsg(t('cash_reset_done'));
+      await fn();
+      setDataMsg(done);
     } catch (err) {
-      setResetMsg(err instanceof Error ? err.message : String(err));
+      setDataMsg(err instanceof Error ? err.message : String(err));
     } finally {
-      setResetBusy(false);
+      setDataBusy('');
     }
   }
   const { queueCount, drainQueue, draining } = useOfflineQueue();
@@ -253,15 +243,43 @@ export default function Settings() {
                 ))}
               </div>
               <p className="text-dim text-xs leading-relaxed">{vatMsg || t('vat_default_hint')}</p>
+            </div>
+            <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
+              <p className="text-fg font-semibold">{t('sync_title')}</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <SyncChip status={status} onSync={() => void syncNow().catch((e) => setDataMsg(e instanceof Error ? e.message : String(e)))} />
+              </div>
+              <p className="text-dim text-xs leading-relaxed">{t('sync_hint')}</p>
               <button
                 type="button"
-                disabled={resetBusy}
-                onClick={() => setShowResetCash(true)}
-                className="w-full min-h-[44px] mt-2 rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold active:opacity-70 disabled:opacity-50"
+                disabled={!store || !cashOnline() || status?.phase === 'syncing'}
+                onClick={() => void syncNow().catch((e) => setDataMsg(e instanceof Error ? e.message : String(e)))}
+                className="w-full min-h-[44px] rounded-xl border border-accent/40 text-accent text-sm font-semibold active:opacity-70 disabled:opacity-50"
               >
-                {resetBusy ? t('cash_reset_busy') : t('cash_reset')}
+                {t('sync_now')}
               </button>
-              {resetMsg && <p className="text-dim text-xs leading-relaxed break-words">{resetMsg}</p>}
+            </div>
+            <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
+              <p className="text-fg font-semibold">{t('data_title')}</p>
+              <p className="text-dim text-xs leading-relaxed">{store?.hasDemo() ? t('data_has_demo') : t('data_no_demo')}</p>
+              {store?.hasDemo() ? (
+                <button type="button" disabled={!!dataBusy} onClick={() => dataAction(t('demo_deleting'), removeDemo, t('demo_deleted'))} className="w-full min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70 disabled:opacity-50">
+                  {t('demo_delete')}
+                </button>
+              ) : (
+                <button type="button" disabled={!store || !!dataBusy} onClick={() => dataAction(t('demo_creating'), createDemo, t('demo_created'))} className="w-full min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70 disabled:opacity-50">
+                  {t('demo_create')}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!store || !!dataBusy}
+                onClick={() => setShowTruncate(true)}
+                className="w-full min-h-[44px] rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold active:opacity-70 disabled:opacity-50"
+              >
+                {t('truncate')}
+              </button>
+              {(dataBusy || dataMsg) && <p className="text-dim text-xs leading-relaxed break-words">{dataBusy || dataMsg}</p>}
             </div>
           </section>
         )}
@@ -375,13 +393,16 @@ export default function Settings() {
       </div>
 
       <ConfirmDialog
-        open={showResetCash}
-        title={t('cash_reset_title')}
-        message={t('cash_reset_warning')}
-        confirmLabel={t('cash_reset_confirm')}
+        open={showTruncate}
+        title={t('truncate_title')}
+        message={t('truncate_warning')}
+        confirmLabel={t('truncate_confirm')}
         danger
-        onConfirm={doResetCash}
-        onCancel={() => setShowResetCash(false)}
+        onConfirm={() => {
+          setShowTruncate(false);
+          void dataAction(t('truncate_busy'), truncateAll, t('truncate_done'));
+        }}
+        onCancel={() => setShowTruncate(false)}
       />
       <ConfirmDialog
         open={showDeleteConfirm}

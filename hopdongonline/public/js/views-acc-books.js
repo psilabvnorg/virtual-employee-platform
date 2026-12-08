@@ -679,8 +679,7 @@ async function viewAccJournal(root, params, query) {
       <input type="search" data-f="acc" placeholder="Lọc theo TK (vd. 131, 642)" value="${esc(query.acc || '')}" style="max-width:190px">
       <input type="search" data-f="q" placeholder="Tìm diễn giải, số CT, đối tượng…" value="${esc(query.q || '')}"></div>
       <div class="actions"><button class="btn acc-w" type="button" data-act="manual">＋ Bút toán tay</button>
-        <button class="btn" type="button" data-act="xlsx">${icon('download')}Sổ nhật ký chung</button>
-        <button class="btn acc-w" type="button" data-act="write" title="Ghi lại tab But_toan trong Google Sheets từ chứng từ (giữ bút toán sửa tay)">Ghi bút toán vào Sheets</button></div></div>
+        <button class="btn" type="button" data-act="xlsx">${icon('download')}Sổ nhật ký chung</button></div></div>
     ${build.issues.filter((i) => i.level === 'error').map((i) => `<div class="banner warn small">✕ ${esc(i.message)}</div>`).join('')}
     <div class="card" data-el="ledger-card"><h2>Sổ cái tài khoản</h2><div class="filters"><select data-el="ledger-acc"><option value="">— chọn TK để xem sổ cái —</option>${accOpts(chart.map((x) => [x.code, `${x.code} — ${x.name}`]), query.acc || '')}</select>
       <input type="text" data-el="ledger-party" placeholder="Đối tượng (tuỳ chọn)" style="max-width:220px"></div><div data-el="ledger"></div></div>
@@ -744,10 +743,6 @@ async function viewAccJournal(root, params, query) {
 
   $('[data-act=manual]', body).onclick = () => accManualEntry(a, null);
   $('[data-act=xlsx]', body).onclick = () => accDownload(C.buildXlsx([C.journalSheet(build.entries.filter((e) => e.date >= per.from && e.date <= per.to), accExportMeta(a), regime)]), `So_nhat_ky_chung_${per.label.replace(/\//g, '-')}.xlsx`);
-  $('[data-act=write]', body).onclick = (e) => busy(e.target, async () => {
-    const n = await a.ctx.acc.writeJournal(a.sid, build.entries);
-    toast(`Đã ghi ${n} dòng bút toán tự sinh vào tab But_toan.`, 'ok');
-  });
 }
 
 /** Bút toán tay: thêm mới, hoặc sửa một bút toán tự sinh (lưu cùng ID → thay thế bút toán tự sinh). */

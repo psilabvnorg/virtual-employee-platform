@@ -18,8 +18,10 @@ interface FsDir {
 }
 
 const MAX_ENTRIES = 20000;
+const DATA_DIR = '.data';
 const MAX_DEPTH = 8;
-const hidden = (name: string) => name.startsWith('.') || name.startsWith('~$') || name === 'node_modules' || name === '$RECYCLE.BIN';
+/** File ẩn / tạm không đưa vào kho — trừ `.data`, nơi app lưu sổ JSON (task5.md). */
+const hidden = (name: string) => (name.startsWith('.') && name !== DATA_DIR) || name.startsWith('~$') || name === 'node_modules' || name === '$RECYCLE.BIN';
 
 export function isFsAccessSupported(): boolean {
   return typeof globalThis !== 'undefined' && typeof (globalThis as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function';

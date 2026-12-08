@@ -20,7 +20,7 @@ import { TabBar } from './components/TabBar';
 import { goBack, runInterceptors } from './lib/back';
 import { useAutoDrain } from './hooks/useOfflineQueue';
 import { useLedgerAutoDrain } from './lib/ledger';
-import { useCashbookAutoDrain } from './lib/cashbook';
+import { useBookSync } from './lib/cashbook';
 
 const HOME = '/pdf';
 const ROOT_PATHS = new Set([HOME, '/onboard']);
@@ -61,7 +61,7 @@ export default function App() {
   useAndroidBack(() => setAskExit(true));
   useAutoDrain();
   useLedgerAutoDrain(); // khoản còn kẹt trong hàng đợi của sổ Thu chi cũ
-  useCashbookAutoDrain();
+  useBookSync(); // sổ thu chi / kế toán JSON: đồng bộ ngầm + gửi chứng từ đang chờ
   // #root là vùng cuộn chung của mọi trang (src/index.css): sang trang mới thì về đầu trang.
   const { pathname } = useLocation();
   useEffect(() => {

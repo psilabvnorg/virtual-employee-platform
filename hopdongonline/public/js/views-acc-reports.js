@@ -142,7 +142,8 @@ async function viewAccReports(root, params, query) {
       for (const rep of [fs.balance, fs.income, fs.cashflow]) values.push(...C.reportValues(rep), []);
       await a.ctx.acc.writeSnapshot(a.sid, accSheetTitle(per.label), values);
       await a.ctx.acc.log(a.sid, 'Chốt báo cáo', `${per.label} — ${file.name}`);
-      toast(a.ctx.local ? `Đã lưu bản chốt: file Excel trong thư mục Ke_toan/<năm>/Bao_cao và tab ${accSheetTitle(per.label)} trong So_ke_toan.xlsx.` : 'Đã lưu bản chốt: file Excel trên Drive (Ke_toan/<năm>/Bao_cao) và tab ' + accSheetTitle(per.label) + ' trong Google Sheets.', 'ok');
+      accDirty();
+      toast(`Đã lưu bản chốt: file Excel ${a.ctx.local ? 'trong thư mục' : 'trên Drive'} Ke_toan/<năm>/Bao_cao, số liệu chốt “${accSheetTitle(per.label)}” lưu trong sổ.`, 'ok');
       route();
     }).finally(() => {
       btn.textContent = 'Lưu bản chốt lên Drive';
@@ -227,7 +228,7 @@ async function viewAccClose(root, params, query) {
           }).join('')}</ul>`) : ''}
           ${warns.length ? step(null, `${warns.length} cảnh báo`, `<ul class="acc-checks">${warns.map((i) => `<li class="warn-t">⚠ ${esc(i.message)}</li>`).join('')}</ul>`) : ''}
         </ol>
-        <p class="small muted">Các bút toán cuối kỳ do app tự sinh mỗi khi đọc sổ — không cần bấm “chạy”. Khoá kỳ thì app ghi toàn bộ bút toán ra tab <code>But_toan</code> trong Google Sheets và chặn sửa chứng từ có ngày trong kỳ (mở khoá phải ghi lý do vào nhật ký).</p>
+        <p class="small muted">Các bút toán cuối kỳ do app tự sinh mỗi khi đọc sổ — không cần bấm “chạy”. Khoá kỳ thì app chặn sửa chứng từ có ngày trong kỳ (mở khoá phải ghi lý do vào nhật ký).</p>
         <div class="form-foot acc-w">${already
           ? `<span class="ledger-in">🔒 Kỳ này đã khoá.</span><a class="btn primary" href="#/acc/reports?p=${esc(pv)}">Lập báo cáo ${esc(per.label)} →</a>`
           : `<button class="btn primary" type="button" data-act="lock">${blocking ? '⚠ ' : ''}Khoá sổ tới ${accD(per.to)}</button>`}</div></div>
@@ -260,8 +261,7 @@ async function viewAccClose(root, params, query) {
       if (blocking && !confirm(`Còn ${blocking} vấn đề chưa xử lý (xem danh sách). Vẫn khoá sổ tới ${accD(per.to)}?`)) return;
       if (!blocking && !confirm(`Khoá sổ tới hết ngày ${accD(per.to)}? Sau khi khoá, không sửa được chứng từ có ngày trong kỳ.`)) return;
       busy(lock, async () => {
-        lock.textContent = 'Đang ghi bút toán vào Sheets…';
-        await a.ctx.acc.writeJournal(a.sid, build.entries);
+        lock.textContent = 'Đang khoá sổ…';
         await a.ctx.acc.setLock(a.sid, per.to, blocking ? `khoá khi còn ${blocking} vấn đề` : '');
         accDirty();
         toast(`Đã khoá sổ tới ${accD(per.to)}.`, 'ok');

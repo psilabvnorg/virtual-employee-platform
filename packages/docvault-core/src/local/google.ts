@@ -470,7 +470,7 @@ export function createMemoryBackend(name = 'May_nay'): LocalBackend & { files: M
     dirs,
     locked,
     async scan() {
-      const hidden = (p: string) => p.split('/').some((s) => s.startsWith('.') || s.startsWith('~$'));
+      const hidden = (p: string) => p.split('/').some((s) => (s.startsWith('.') && s !== '.data') || s.startsWith('~$'));
       return [
         ...[...dirs].filter((p) => !hidden(p)).map((path) => ({ path, kind: 'dir' as const, modified: 0 })),
         ...[...files].filter(([p]) => !hidden(p)).map(([path, f]) => ({ path, kind: 'file' as const, modified: f.modified, size: f.data.length })),

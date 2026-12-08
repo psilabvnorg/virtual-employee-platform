@@ -633,148 +633,7 @@ export class AccountingClient {
     const names = (Object.keys(TABLES) as TableName[]).filter((n) => !OUTPUT_TABLES.has(n));
     const [company, ...tables] = await Promise.all([this.readCompany(spreadsheetId), ...names.map((n) => this.readTable(spreadsheetId, n))]);
     const t = Object.fromEntries(names.map((n, i) => [n, tables[i].rows.map((r) => r.values)])) as Record<TableName, Record<string, unknown>[]>;
-    const book = emptyBook(company);
-    const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
-    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-    const opt = (v: unknown) => (v === undefined || v === '' ? undefined : String(v));
-
-    book.shareholders = t.shareholders.map(
-      (r): Shareholder => ({
-        id: str(r.id),
-        name: str(r.name),
-        type: r.type === 'organization' ? 'organization' : 'individual',
-        idNumber: str(r.idNumber),
-        address: str(r.address),
-        committedShares: num(r.committedShares),
-        committedAmount: num(r.committedAmount),
-        deadline: str(r.deadline),
-        paidOpening: num(r.paidOpening),
-      }),
-    );
-    book.contributions = t.contributions.map(
-      (r): Contribution => ({
-        id: str(r.id),
-        date: str(r.date),
-        shareholderId: str(r.shareholderId),
-        amount: num(r.amount),
-        shares: num(r.shares),
-        method: (['cash', 'bank', 'asset', 'transfer'].includes(str(r.method)) ? str(r.method) : 'bank') as Contribution['method'],
-        cashAccount: str(r.cashAccount),
-        toShareholderId: opt(r.toShareholderId),
-        docUrl: opt(r.docUrl),
-        note: opt(r.note),
-      }),
-    );
-    const lines = new Map<string, InvoiceLine[]>();
-    for (const r of t.lines) {
-      const list = lines.get(str(r.invoiceId)) ?? [];
-      list.push({ name: str(r.name), unit: str(r.unit), qty: num(r.qty), price: num(r.price), net: num(r.net), rate: (str(r.rate) || 'KCT') as InvoiceLine['rate'], vat: num(r.vat), itemId: opt(r.itemId) });
-      lines.set(str(r.invoiceId), list);
-    }
-    const toInvoice = (r: Record<string, unknown>, direction: 'in' | 'out'): Invoice => ({
-      id: str(r.id),
-      direction,
-      series: str(r.series),
-      number: str(r.number),
-      date: str(r.date),
-      partyTaxCode: str(r.partyTaxCode),
-      partyName: str(r.partyName),
-      net: num(r.net),
-      vat: num(r.vat),
-      total: num(r.total),
-      rate: (str(r.rate) || 'KCT') as Invoice['rate'],
-      category: (str(r.category) || (direction === 'in' ? 'expense' : 'service')) as Invoice['category'],
-      expenseType: opt(r.expenseType),
-      account: opt(r.account),
-      deductible: r.deductible === undefined ? direction === 'in' : !!r.deductible,
-      citNonDeductible: !!r.citNonDeductible,
-      status: r.status === 'pending' ? 'pending' : 'ok',
-      lines: lines.get(str(r.id)) ?? [],
-      ownTaxCode: opt(r.ownTaxCode),
-      pdfUrl: opt(r.pdfUrl),
-      xmlUrl: opt(r.xmlUrl),
-      note: opt(r.note),
-    });
-    book.invoices = [...t.purchases.map((r) => toInvoice(r, 'in')), ...t.sales.map((r) => toInvoice(r, 'out'))];
-    book.payments = t.payments.map((r): Payment => ({ id: str(r.id), date: str(r.date), invoiceId: str(r.invoiceId), amount: num(r.amount), cashAccount: str(r.cashAccount) || '1121', ledgerAccountId: opt(r.ledgerAccountId), note: opt(r.note) }));
-    book.assets = t.assets.map(
-      (r): FixedAsset => ({
-        id: str(r.id),
-        name: str(r.name),
-        group: (str(r.group) || 'khac') as FixedAsset['group'],
-        intangible: !!r.intangible,
-        cost: num(r.cost),
-        inServiceDate: str(r.inServiceDate),
-        months: num(r.months),
-        accumulatedOpening: num(r.accumulatedOpening),
-        expenseAccount: str(r.expenseAccount) || '6422',
-        acquisition: (str(r.acquisition) || 'invoice') as FixedAsset['acquisition'],
-        sourceInvoiceId: opt(r.sourceInvoiceId),
-        contributionId: opt(r.contributionId),
-        cashAccount: opt(r.cashAccount),
-        passengerCar: !!r.passengerCar,
-        status: (str(r.status) || 'active') as FixedAsset['status'],
-        disposalDate: opt(r.disposalDate),
-        note: opt(r.note),
-      }),
-    );
-    book.prepaids = t.prepaids.map(
-      (r): Prepaid => ({
-        id: str(r.id),
-        name: str(r.name),
-        amount: num(r.amount),
-        startDate: str(r.startDate),
-        months: num(r.months),
-        expenseAccount: str(r.expenseAccount) || '6422',
-        sourceInvoiceId: opt(r.sourceInvoiceId),
-        allocatedOpening: num(r.allocatedOpening),
-        citNonDeductible: !!r.citNonDeductible,
-      }),
-    );
-    book.others = t.others.map(
-      (r): OtherTx => ({
-        id: str(r.id),
-        date: str(r.date),
-        type: str(r.type) as OtherTx['type'],
-        amount: num(r.amount),
-        memo: str(r.memo),
-        cashAccount: str(r.cashAccount),
-        toCashAccount: opt(r.toCashAccount),
-        account: opt(r.account),
-        debitAccount: opt(r.debitAccount),
-        creditAccount: opt(r.creditAccount),
-        party: opt(r.party),
-        citNonDeductible: r.citNonDeductible === undefined ? undefined : !!r.citNonDeductible,
-        ledgerAccountId: opt(r.ledgerAccountId),
-        ledgerTxId: opt(r.ledgerTxId),
-        docUrl: opt(r.docUrl),
-      }),
-    );
-    book.items = t.items.map((r): Item => ({ id: str(r.id), name: str(r.name), unit: str(r.unit), aliases: Array.isArray(r.aliases) ? r.aliases.map(String) : [] }));
-    book.stockMoves = t.stock.map(
-      (r): StockMove => ({ id: str(r.id), date: str(r.date), itemId: str(r.itemId), dir: r.dir === 'out' ? 'out' : 'in', qty: num(r.qty), value: num(r.value), kind: r.kind === 'adjust' ? 'adjust' : 'opening', note: opt(r.note) }),
-    );
-    book.opening = t.opening.filter((r) => str(r.account)).map((r): OpeningBalance => ({ account: str(r.account), debit: num(r.debit), credit: num(r.credit), party: opt(r.party) }));
-    const manual = new Map<string, JournalEntry>();
-    for (const r of t.journal) {
-      if (r.auto !== false) continue;
-      const id = str(r.entryId);
-      const e = manual.get(id) ?? {
-        id,
-        date: str(r.date),
-        docNo: str(r.docNo),
-        memo: str(r.memo),
-        lines: [],
-        source: { tab: str(r.sourceTab) || TAB.journal, id: str(r.sourceId) || id },
-        auto: false,
-        cf: opt(r.cf),
-        tags: str(r.tags) ? str(r.tags).split(',').map((x) => x.trim()) : undefined,
-      };
-      e.lines.push({ account: str(r.account), debit: num(r.debit), credit: num(r.credit), ...(opt(r.party) ? { party: str(r.party) } : {}), ...(num(r.nd) ? { nd: num(r.nd) } : {}) });
-      manual.set(id, e);
-    }
-    book.manualEntries = [...manual.values()];
-    return book;
+    return bookFromTables(company, t);
   }
 
   // ---------- nghiệp vụ hay dùng ----------
@@ -919,6 +778,158 @@ export class AccountingClient {
       });
     }
   }
+}
+
+/**
+ * Dữ liệu dạng dòng (khoá = tên cột trong TABLES) → Book. Dùng chung cho sổ Google Sheets và sổ JSON (store/):
+ * mọi kiểu được chuẩn hoá ở đây (chuỗi rỗng, số 0, giá trị mặc định). Hoá đơn lấy dòng hàng từ trường `lines`
+ * của chính nó nếu có (sổ JSON), không thì từ bảng `lines` (sổ Sheets).
+ */
+export function bookFromTables(company: CompanySettings, tables: Partial<Record<TableName, Record<string, unknown>[]>>): Book {
+  const t = new Proxy(tables, { get: (o, k) => (o as Record<string | symbol, unknown>)[k] ?? [] }) as Record<TableName, Record<string, unknown>[]>;
+  const book = emptyBook(company);
+  const str = (v: unknown) => (v === undefined || v === null ? '' : String(v));
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const opt = (v: unknown) => (v === undefined || v === '' ? undefined : String(v));
+
+  book.shareholders = t.shareholders.map(
+    (r): Shareholder => ({
+      id: str(r.id),
+      name: str(r.name),
+      type: r.type === 'organization' ? 'organization' : 'individual',
+      idNumber: str(r.idNumber),
+      address: str(r.address),
+      committedShares: num(r.committedShares),
+      committedAmount: num(r.committedAmount),
+      deadline: str(r.deadline),
+      paidOpening: num(r.paidOpening),
+    }),
+  );
+  book.contributions = t.contributions.map(
+    (r): Contribution => ({
+      id: str(r.id),
+      date: str(r.date),
+      shareholderId: str(r.shareholderId),
+      amount: num(r.amount),
+      shares: num(r.shares),
+      method: (['cash', 'bank', 'asset', 'transfer'].includes(str(r.method)) ? str(r.method) : 'bank') as Contribution['method'],
+      cashAccount: str(r.cashAccount),
+      toShareholderId: opt(r.toShareholderId),
+      docUrl: opt(r.docUrl),
+      note: opt(r.note),
+    }),
+  );
+  const toLine = (r: Record<string, unknown>): InvoiceLine => ({ name: str(r.name), unit: str(r.unit), qty: num(r.qty), price: num(r.price), net: num(r.net), rate: (str(r.rate) || 'KCT') as InvoiceLine['rate'], vat: num(r.vat), itemId: opt(r.itemId) });
+  const lines = new Map<string, InvoiceLine[]>();
+  for (const r of t.lines) {
+    const list = lines.get(str(r.invoiceId)) ?? [];
+    list.push(toLine(r));
+    lines.set(str(r.invoiceId), list);
+  }
+  const toInvoice = (r: Record<string, unknown>, direction: 'in' | 'out'): Invoice => ({
+    id: str(r.id),
+    direction,
+    series: str(r.series),
+    number: str(r.number),
+    date: str(r.date),
+    partyTaxCode: str(r.partyTaxCode),
+    partyName: str(r.partyName),
+    net: num(r.net),
+    vat: num(r.vat),
+    total: num(r.total),
+    rate: (str(r.rate) || 'KCT') as Invoice['rate'],
+    category: (str(r.category) || (direction === 'in' ? 'expense' : 'service')) as Invoice['category'],
+    expenseType: opt(r.expenseType),
+    account: opt(r.account),
+    deductible: r.deductible === undefined ? direction === 'in' : !!r.deductible,
+    citNonDeductible: !!r.citNonDeductible,
+    status: r.status === 'pending' ? 'pending' : 'ok',
+    lines: Array.isArray(r.lines) ? (r.lines as Record<string, unknown>[]).map(toLine) : lines.get(str(r.id)) ?? [],
+    ownTaxCode: opt(r.ownTaxCode),
+    pdfUrl: opt(r.pdfUrl),
+    xmlUrl: opt(r.xmlUrl),
+    note: opt(r.note),
+  });
+  book.invoices = [...t.purchases.map((r) => toInvoice(r, 'in')), ...t.sales.map((r) => toInvoice(r, 'out'))];
+  book.payments = t.payments.map((r): Payment => ({ id: str(r.id), date: str(r.date), invoiceId: str(r.invoiceId), amount: num(r.amount), cashAccount: str(r.cashAccount) || '1121', ledgerAccountId: opt(r.ledgerAccountId), note: opt(r.note) }));
+  book.assets = t.assets.map(
+    (r): FixedAsset => ({
+      id: str(r.id),
+      name: str(r.name),
+      group: (str(r.group) || 'khac') as FixedAsset['group'],
+      intangible: !!r.intangible,
+      cost: num(r.cost),
+      inServiceDate: str(r.inServiceDate),
+      months: num(r.months),
+      accumulatedOpening: num(r.accumulatedOpening),
+      expenseAccount: str(r.expenseAccount) || '6422',
+      acquisition: (str(r.acquisition) || 'invoice') as FixedAsset['acquisition'],
+      sourceInvoiceId: opt(r.sourceInvoiceId),
+      contributionId: opt(r.contributionId),
+      cashAccount: opt(r.cashAccount),
+      passengerCar: !!r.passengerCar,
+      status: (str(r.status) || 'active') as FixedAsset['status'],
+      disposalDate: opt(r.disposalDate),
+      note: opt(r.note),
+    }),
+  );
+  book.prepaids = t.prepaids.map(
+    (r): Prepaid => ({
+      id: str(r.id),
+      name: str(r.name),
+      amount: num(r.amount),
+      startDate: str(r.startDate),
+      months: num(r.months),
+      expenseAccount: str(r.expenseAccount) || '6422',
+      sourceInvoiceId: opt(r.sourceInvoiceId),
+      allocatedOpening: num(r.allocatedOpening),
+      citNonDeductible: !!r.citNonDeductible,
+    }),
+  );
+  book.others = t.others.map(
+    (r): OtherTx => ({
+      id: str(r.id),
+      date: str(r.date),
+      type: str(r.type) as OtherTx['type'],
+      amount: num(r.amount),
+      memo: str(r.memo),
+      cashAccount: str(r.cashAccount),
+      toCashAccount: opt(r.toCashAccount),
+      account: opt(r.account),
+      debitAccount: opt(r.debitAccount),
+      creditAccount: opt(r.creditAccount),
+      party: opt(r.party),
+      citNonDeductible: r.citNonDeductible === undefined ? undefined : !!r.citNonDeductible,
+      ledgerAccountId: opt(r.ledgerAccountId),
+      ledgerTxId: opt(r.ledgerTxId),
+      docUrl: opt(r.docUrl),
+    }),
+  );
+  book.items = t.items.map((r): Item => ({ id: str(r.id), name: str(r.name), unit: str(r.unit), aliases: Array.isArray(r.aliases) ? r.aliases.map(String) : [] }));
+  book.stockMoves = t.stock.map(
+    (r): StockMove => ({ id: str(r.id), date: str(r.date), itemId: str(r.itemId), dir: r.dir === 'out' ? 'out' : 'in', qty: num(r.qty), value: num(r.value), kind: r.kind === 'adjust' ? 'adjust' : 'opening', note: opt(r.note) }),
+  );
+  book.opening = t.opening.filter((r) => str(r.account)).map((r): OpeningBalance => ({ account: str(r.account), debit: num(r.debit), credit: num(r.credit), party: opt(r.party) }));
+  const manual = new Map<string, JournalEntry>();
+  for (const r of t.journal) {
+    if (r.auto !== false) continue;
+    const id = str(r.entryId);
+    const e = manual.get(id) ?? {
+      id,
+      date: str(r.date),
+      docNo: str(r.docNo),
+      memo: str(r.memo),
+      lines: [],
+      source: { tab: str(r.sourceTab) || TAB.journal, id: str(r.sourceId) || id },
+      auto: false,
+      cf: opt(r.cf),
+      tags: str(r.tags) ? str(r.tags).split(',').map((x) => x.trim()) : undefined,
+    };
+    e.lines.push({ account: str(r.account), debit: num(r.debit), credit: num(r.credit), ...(opt(r.party) ? { party: str(r.party) } : {}), ...(num(r.nd) ? { nd: num(r.nd) } : {}) });
+    manual.set(id, e);
+  }
+  book.manualEntries = [...manual.values()];
+  return book;
 }
 
 /** Dòng tab Hoa_don_vao / Hoa_don_ra của một hoá đơn (không gồm dòng hàng). */

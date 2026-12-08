@@ -1,8 +1,8 @@
 'use strict';
-/* Kế toán (task3.md): sổ "So_ke_toan" trên Google Sheets, engine dùng chung docvault-core/accounting (window.DocVault).
-   Trình duyệt gọi thẳng Google Sheets / Drive bằng token ngắn hạn (quyền drive.file), giống trang Thu chi.
-   Chế độ offline: sổ là file So_ke_toan.xlsx trong một thư mục trên máy (Chrome / Edge, File System Access API) —
-   docvault-core/local giả lập Drive + Sheets nên mọi trang dùng chung một mã.
+/* Kế toán (task3.md, task5.md): sổ là nhật ký commit JSON trên Drive (PSI_DOCS/.data/book-<id>/), bản sao cục bộ
+   trong IndexedDB (docvault-core/store: JsonStore), engine dùng chung docvault-core/accounting (window.DocVault).
+   Trình duyệt gọi thẳng Drive bằng token ngắn hạn (quyền drive.file). Sổ Google Sheets cũ được tự chuyển sang một lần.
+   Chế độ offline / dùng thử: cùng sổ JSON chạy trên Drive giả lập của docvault-core/local (thư mục trên máy / trình duyệt).
    File này: phần chung (mở sổ, bộ nhớ đệm, menu con, chọn kỳ, in / tải file), Thiết lập và Tổng quan.
    Các trang khác: views-acc-invoices.js (hoá đơn, thu chi khác), views-acc-books.js (vốn, TSCĐ, kho, bút toán),
    views-acc-reports.js (báo cáo, khoá sổ). */
@@ -131,6 +131,11 @@ async function accUseFolder(picked) {
   const h = isStore ? picked : await picked.getDirectoryHandle(ACC_DIR_NAME, { create: true });
   const dest = DocVault.fsAccessBackend(h);
   if (accIsTrial()) {
+    // ghi nốt các khoản còn trong hàng đợi vào thư mục dùng thử trước khi chép
+    if (ACC.book && ACC.book.key.startsWith('trial|')) {
+      const st = await ACC.book.store.sync();
+      if (st.pending) throw new Error(`Còn ${st.pending} khoản chưa lưu xong (${st.error || 'lỗi ghi'}). Thử lại sau.`);
+    }
     const src = DocVault.fsAccessBackend(await accTrialHandle());
     if (!(await DocVault.hasLocalStore(dest))) await DocVault.copyLocalStore(src, dest);
     else if (!confirm(`Thư mục "${h.name}" đã có sổ kế toán. Mở sổ đó? (Dữ liệu dùng thử không chép sang, vẫn còn trong trình duyệt.)`)) return false;
@@ -161,11 +166,11 @@ async function accModeDialog() {
   const m = modal('Nơi lưu sổ kế toán', `
     <p>Đang dùng: <b>${trial ? 'dùng thử — lưu tạm trong trình duyệt này' : local ? `thư mục trên máy “${esc(h ? h.name : '?')}” (offline)` : 'Google Drive'}</b></p>
     <div class="card" style="margin:0 0 12px"><h3>Thư mục trên máy (offline)</h3>
-      <p class="small muted">Không cần Internet hay tài khoản Google. Sổ là file <b>So_ke_toan.xlsx</b> — mở, sửa được bằng Excel (đóng Excel trước khi nhập liệu trên app). Chứng từ lưu thành file trong <code>Ke_toan/&lt;năm&gt;/…</code>. Không chia sẻ cho giám đốc qua app được; hãy tự sao lưu thư mục.</p>
+      <p class="small muted">Không cần Internet hay tài khoản Google. Sổ lưu trong thư mục ẩn <code>.data</code>; xem bằng Excel qua nút “Xuất Excel”. Chứng từ lưu thành file trong <code>Ke_toan/&lt;năm&gt;/…</code>. Không chia sẻ cho giám đốc qua app được; hãy tự sao lưu thư mục.</p>
       ${ok ? '' : '<div class="banner warn small">Cần Chrome hoặc Edge trên máy tính.</div>'}
       <button class="btn ${local && !trial ? '' : 'primary'}" type="button" data-act="local" ${ok ? '' : 'disabled'}>${trial ? 'Lưu ra Desktop / thư mục… (chép dữ liệu dùng thử)' : local ? 'Chọn thư mục khác…' : 'Chọn thư mục (mặc định Desktop)…'}</button></div>
     <div class="card" style="margin:0"><h3>Google Drive</h3>
-      <p class="small muted">Sổ là file Google Sheets trên Drive công ty, chia sẻ được cho giám đốc, dùng được trên điện thoại.</p>
+      <p class="small muted">Sổ lưu trên Drive công ty, chia sẻ được cho giám đốc, dùng chung với app điện thoại, ghi được cả khi mất mạng.</p>
       <button class="btn" type="button" data-act="drive" ${local ? '' : 'disabled'}>${local ? 'Chuyển sang Google Drive' : 'Đang dùng'}</button></div>
     <p class="small muted">Drive và thư mục trên máy là hai sổ riêng, chuyển qua lại không tự chép dữ liệu.</p>`);
   $('[data-act=local]', m.el).onclick = (e) => busy(e.target, async () => {
@@ -200,22 +205,12 @@ document.addEventListener('click', (e) => {
     toast(err.code === 'local-permission' ? 'Mở trang Kế toán và bấm “Cho phép” để đọc thư mục trước.' : err.message, 'error');
   });
 });
-async function accDownloadBook(ctx, settings) {
-  const path = ctx.local.pathOf(settings.spreadsheetId);
-  const f = path && (await ctx.local.readFile(path));
-  if (!f) throw new Error('Không thấy file sổ trong thư mục.');
-  const url = URL.createObjectURL(new Blob([f.data], { type: f.mimeType }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: f.name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 /** Chưa dùng được Google Drive (chưa kết nối / phiên hết hạn): thẻ Google (driveHtml) + thẻ "dùng offline". */
 function accRenderNoDrive(body, driveHtml) {
   const ok = DocVault.isFsAccessSupported();
   body.innerHTML = `<div class="grid cols-2" style="align-items:start">
       <div class="card" style="margin:0">${driveHtml}</div>
-      <div class="card" style="margin:0"><h2>Hoặc dùng offline trên máy này</h2><p>Không cần Internet hay Google: sổ là file Excel <b>So_ke_toan.xlsx</b> trong thư mục bạn chọn, mở và sửa được bằng Excel.</p>
+      <div class="card" style="margin:0"><h2>Hoặc dùng offline trên máy này</h2><p>Không cần Internet hay Google: sổ lưu trong thư mục bạn chọn. Bấm <b>“Xuất Excel”</b> bất cứ lúc nào để có file Excel xem / gửi.</p>
         ${ok ? '' : '<div class="banner warn small">Cần Chrome hoặc Edge trên máy tính.</div>'}
         <div class="actions"><button class="btn" type="button" data-act="local" ${ok ? '' : 'disabled'}>Chọn thư mục (mặc định Desktop)…</button>
         ${accTrialSupported() ? '<button class="btn ghost" type="button" data-act="trial">Xem thử ngay</button>' : ''}</div></div></div>`;
@@ -229,56 +224,111 @@ function accRenderNoDrive(body, driveHtml) {
   };
 }
 
-/** Offline chưa có sổ: tự tạo sổ với thông tin công ty mẫu (người dùng sửa sau ở Thiết lập), không bắt điền form. */
-async function accAutoCreate(ctx) {
-  const C = DocVault;
-  const y = accToday().slice(0, 4);
-  const folderId = await ctx.drive.findOrCreateFolder(C.ACCOUNTING_FOLDER_NAME, ctx.rootId);
-  const file = await ctx.acc.createBook(folderId, {
-    name: ACC_SAMPLE_NAME,
-    regime: 'tt133',
-    entity: 'tnhh',
-    service: true,
-    trade: true,
-    status: 'new',
-    startDate: `${y}0101`,
-    foundedDate: `${y}0101`,
-    parValue: 10000,
-    citRate: 0.2,
-  });
-  const settings = { spreadsheetId: file.id, folderId, url: '' };
-  await accSaveSettings(ctx, settings);
-  accDirty();
-  return settings;
-}
-
-// ---------- mở sổ ----------
+// ---------- mở sổ (task5.md): sổ JSON — dữ liệu trên máy (IndexedDB) + đồng bộ nhật ký commit qua Drive ----------
+// Drive thật: <Root>/.data/book-<id>/ trên Google Drive. Dùng thử / thư mục trên máy: cùng cấu trúc trong bộ giả lập
+// Drive (OPFS / thư mục) — chứng từ và trang Sản xuất vẫn dùng chung bộ giả lập đó.
 async function accCtx() {
   if (accIsLocal()) {
     const { g, drive } = await accLocalOpen();
-    const acc = new DocVault.AccountingClient(drive, { sheetsApiBase: g.sheetsApiBase });
-    acc.user = (state.me && (state.me.email || state.me.name || state.me.company_name)) || 'offline';
-    return { drive, rootId: g.rootId, rootName: g.rootName, acc, local: g };
+    return { drive, rootId: g.rootId, rootName: g.rootName, local: g, sheetsApiBase: g.sheetsApiBase };
   }
   const { drive, rootId, rootName } = await dvDrive(false);
-  const acc = new DocVault.AccountingClient(drive, { sheetsApiBase: HDO_CONFIG.sheetsApiBase || undefined });
-  acc.user = (state.me && (state.me.email || state.me.name || state.me.company_name)) || '';
-  return { drive, rootId, rootName, acc };
+  return { drive, rootId, rootName, sheetsApiBase: HDO_CONFIG.sheetsApiBase || undefined };
+}
+const accUser = () => (state.me && (state.me.email || state.me.name || state.me.company_name)) || (accIsLocal() ? 'offline' : '');
+
+/** Sổ JSON của nơi lưu hiện tại (mở một lần mỗi phiên): tìm / tạo / chuyển từ Google Sheets cũ. */
+async function accBook(ctx, say = () => {}) {
+  const key = `${accMode() || 'drive'}|${ctx.rootId}`;
+  if (ACC.book && ACC.book.key === key) {
+    ACC.book.store.user = accUser();
+    return ACC.book;
+  }
+  accStopSync();
+  const C = DocVault;
+  const prefix = accIsLocal() ? `${accMode()}-` : '';
+  const sheets = new C.AccountingClient(ctx.drive, { sheetsApiBase: ctx.sheetsApiBase });
+  sheets.user = accUser();
+  const o = await C.openJsonBook(ctx.drive, ctx.rootId, {
+    persistFor: (id) => new C.IdbPersist(C.idbNameOf(prefix + id)),
+    sheets,
+    user: accUser(),
+    source: 'web',
+    devicePrefix: 'web',
+    today: accToday(),
+    onProgress: say,
+  });
+  if (!ctx.local) dv.config = await C.loadConfig(ctx.drive, ctx.rootId).catch(() => dv.config);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  ACC.book = { key, store: o.store, settings: o.settings };
+  accStartSync(o.store);
+  if (o.migrated) {
+    const n = Object.values(o.migrated.counts).reduce((s, x) => s + x.n, 0);
+    toast(`Đã nâng cấp sổ: ${n} bản ghi từ Google Sheets đã chuyển sang sổ mới (khớp số dòng và tổng tiền). File Sheets cũ được đổi tên, không bị xoá.`, 'ok');
+  }
+  return ACC.book;
 }
 
-/** Sổ đang dùng: theo _docvault_config.json, không có thì tìm file sổ do app tạo. */
-async function accSettings(ctx) {
-  const s = DocVault.accountingSettingsOf(ctx.local ? await DocVault.loadConfig(ctx.drive, ctx.rootId) : await dvLoadConfig(true));
-  if (s && (await ctx.drive.alive(s.spreadsheetId))) return s;
-  const found = await ctx.acc.findBook();
-  if (!found) return null;
-  const settings = { spreadsheetId: found.id, folderId: (found.parents || [])[0] || '', url: found.webViewLink };
-  await accSaveSettings(ctx, settings);
-  return settings;
+// ---------- đồng bộ ngầm ----------
+// Khi mở trang, khi quay lại tab, khi có mạng trở lại, 2 giây sau mỗi lần lưu (JsonStore tự hẹn), mỗi 60 giây.
+function accStartSync(store) {
+  const run = () => store.sync();
+  ACC.sync = {
+    timer: setInterval(() => document.visibilityState === 'visible' && run(), 60_000),
+    onVis: () => document.visibilityState === 'visible' && run(),
+    onOnline: run,
+    offStatus: store.onStatus((st) => accPaintSync(st)),
+    offChange: store.onChange((c) => c.remote && accRemoteChanged()),
+  };
+  document.addEventListener('visibilitychange', ACC.sync.onVis);
+  window.addEventListener('online', ACC.sync.onOnline);
 }
-async function accSaveSettings(ctx, settings) {
-  const config = await DocVault.saveAccountingSettings(ctx.drive, ctx.rootId, settings);
-  if (!ctx.local) dv.config = config; // cấu hình Drive dùng chung với các trang khác
+function accStopSync() {
+  const s = ACC.sync;
+  if (!s) return;
+  clearInterval(s.timer);
+  document.removeEventListener('visibilitychange', s.onVis);
+  window.removeEventListener('online', s.onOnline);
+  s.offStatus();
+  s.offChange();
+  ACC.sync = null;
+}
+/** Chấm trạng thái đồng bộ: Đã đồng bộ · Đang đồng bộ… · n khoản chưa gửi · Lỗi: … */
+function accSyncView(st) {
+  const local = accIsLocal();
+  const pend = st.pending ? `${st.pending} khoản chưa ${local ? 'lưu vào thư mục' : 'gửi'}` : '';
+  if (st.phase === 'syncing') return { cls: 'busy', text: 'Đang đồng bộ…', title: pend };
+  if (st.phase === 'error') return { cls: 'err', text: `Lỗi: ${st.error || 'không đồng bộ được'}`, title: st.needsLogin ? 'Bấm để đăng nhập Google lại' : 'Bấm để thử lại' };
+  if (st.phase === 'offline') return { cls: 'warn', text: pend || 'Đang offline', title: st.error || '' };
+  if (st.pending) return { cls: 'warn', text: pend, title: 'Bấm để gửi ngay' };
+  const when = st.lastSync ? ` · ${new Date(st.lastSync).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : '';
+  return { cls: 'ok', text: local ? (accIsTrial() ? 'Đã lưu trong trình duyệt' : 'Đã lưu vào thư mục') : `Đã đồng bộ${when}`, title: 'Bấm để đồng bộ ngay' };
+}
+/** scope: trang đang dựng chưa gắn vào màn hình (router dựng trong khung riêng) thì vẽ trong khung đó. */
+function accPaintSync(st, scope = document) {
+  const v = accSyncView(st);
+  $$('[data-el=sync]', scope).forEach((el) => {
+    el.className = `acc-sync ${v.cls}`;
+    el.textContent = v.text;
+    el.title = v.title;
+  });
+}
+async function accSyncNow(store) {
+  if (store.status.needsLogin) await dvSession(true);
+  const st = await store.sync();
+  if (st.phase === 'error') toast(st.error, 'error');
+  return st;
+}
+/** Máy khác vừa ghi: vẽ lại trang — trừ khi đang mở form sửa (khi đó chỉ hiện thanh "Tải lại"). */
+function accRemoteChanged() {
+  accDirty();
+  if (!/^#\/acc/.test(location.hash)) return;
+  const editing = $('.modal-wrap') || (document.activeElement && document.activeElement.closest && document.activeElement.closest('form'));
+  if (!editing) return route();
+  const bar = $('[data-el=remote]');
+  if (!bar) return;
+  bar.innerHTML = `<div class="banner small acc-remote">Có thay đổi mới từ máy khác — <button class="btn sm" type="button" data-act="remote-reload">Tải lại</button></div>`;
+  $('[data-act=remote-reload]', bar).onclick = () => route();
 }
 
 /** Ngày sinh bút toán cuối kỳ tới: hết tháng của hôm nay hoặc chứng từ muộn nhất. */
@@ -289,36 +339,36 @@ function accThrough(book) {
   return DocVault.monthEnd(d);
 }
 
-async function accData(ctx, settings, force = false) {
-  const sid = settings.spreadsheetId;
+/** Book + bút toán: đọc từ dữ liệu trên máy (không gọi mạng), tính lại khi sổ đổi. */
+async function accData(ctx) {
+  const store = ctx.acc;
+  const book = store.bookSync();
   const c = ACC.cache;
-  if (!force && c && c.sid === sid && Date.now() - c.at < ACC_CACHE_MS) return c;
-  const [book, role] = await Promise.all([
-    ctx.acc.readBook(sid),
-    c && c.sid === sid && c.role ? c.role : ctx.acc.role(sid).catch(() => 'accountant'),
-  ]);
+  if (c && c.book === book) return c;
+  const role = await store.role().catch(() => 'accountant');
   const build = DocVault.buildJournal(book, { through: accThrough(book) });
-  ACC.cache = { sid, settings, book, build, role, at: Date.now() };
+  ACC.cache = { book, build, role };
   return ACC.cache;
 }
-/** Gọi sau mỗi lần ghi sổ: lần mở trang sau đọc lại từ Google Sheets. */
+/** Gọi sau mỗi lần ghi sổ (giữ cho code cũ — Book tự đổi theo sổ). */
 function accDirty() {
   ACC.cache = null;
 }
 
-/**
- * Dựng khung trang Kế toán (tiêu đề + menu con) và mở sổ.
- * Trả về { ctx, settings, body, book, build, role, canEdit, sid } — hoặc null nếu đã hiện màn hình khác (chưa kết nối, chưa có sổ…).
- */
 /** Menu con Kế toán cho trang không qua accOpen (Thu chi trong chế độ nhúng). */
 const accNavHtml = (tab) =>
   `<nav class="acc-nav">${accTabs().map(([k, href, label]) => `<a href="${href}" class="${k === tab ? 'active' : ''}">${label}</a>`).join('')}</nav>`;
 
-async function accOpen(root, tab, { allowNoBook = false } = {}) {
+/**
+ * Dựng khung trang Kế toán (tiêu đề + menu con) và mở sổ.
+ * Trả về { ctx, settings, body, book, build, role, canEdit, sid, store } — hoặc null nếu đã hiện màn hình khác.
+ */
+async function accOpen(root, tab) {
   root.innerHTML = `<div class="page-h"><div><h1>Kế toán</h1><div class="sub" data-el="sub">${accSimple() ? 'Ghi thu chi kèm hồ sơ chứng từ.' : 'Hoá đơn, góp vốn, tài sản cố định → báo cáo tài chính và số liệu thuế.'}</div></div>
     <div class="actions" data-el="head-actions"></div></div>
+    <div data-el="remote"></div><div data-el="demo"></div>
     <nav class="acc-nav" data-el="acc-nav"></nav>
-    <div data-el="body"><div class="card muted">Đang tải sổ kế toán…</div></div>`;
+    <div data-el="body"><div class="card muted">Đang mở sổ…</div></div>`;
   const body = $('[data-el=body]', root);
 
   let status = accIsLocal() ? null : await api('GET', '/gdrive').catch(() => null);
@@ -326,7 +376,7 @@ async function accOpen(root, tab, { allowNoBook = false } = {}) {
   if (!accMode() && (!status || !status.connected) && accTrialSupported()) accUseTrial();
   const local = accIsLocal();
   if (!local && (!status || !status.connected)) {
-    accRenderNoDrive(body, `<h2>Google Drive</h2><p>Sổ kế toán là một file Google Sheets trên Drive của công ty — chia sẻ được cho giám đốc. Hãy kết nối Google Drive trước.</p>
+    accRenderNoDrive(body, `<h2>Google Drive</h2><p>Sổ lưu trên Google Drive của công ty — dùng chung với app điện thoại, chia sẻ được cho giám đốc. Hãy kết nối Google Drive trước.</p>
         <div class="actions"><a class="btn primary" href="#/settings">Kết nối ở Thiết lập</a></div>`);
     return null;
   }
@@ -358,114 +408,219 @@ async function accOpen(root, tab, { allowNoBook = false } = {}) {
     });
     return null;
   }
-  let settings = await accSettings(ctx);
-  if (!settings && ctx.local) {
-    body.innerHTML = '<div class="card muted">Đang tạo sổ kế toán mẫu…</div>';
-    settings = await accAutoCreate(ctx);
-  }
-  // Mỗi phiên kiểm tra một lần: sổ dựng dở (file có trên Drive nhưng thiếu tab — vd. lúc tạo Google Sheets API chưa bật) thì dựng lại.
-  if (settings && !ctx.local && ACC.checkedSid !== settings.spreadsheetId) {
-    const made = await DocVault.ensureCashBook(ctx.acc, ctx.drive, ctx.rootId);
-    settings = { spreadsheetId: made.spreadsheetId, folderId: made.folderId, url: made.url };
-    ACC.checkedSid = settings.spreadsheetId;
-  }
-  if (!settings && !ctx.local) {
-    body.innerHTML = `<div class="card muted">Đang tạo sổ thu chi ${esc(ctx.rootName || 'PSI_DOCS')}/${DocVault.CASHBOOK_FILE_NAME} trên Google Drive…</div>`;
-    const made = await DocVault.ensureCashBook(ctx.acc, ctx.drive, ctx.rootId);
-    settings = { spreadsheetId: made.spreadsheetId, folderId: made.folderId, url: made.url };
-    ACC.checkedSid = settings.spreadsheetId;
-    dv.config = await DocVault.loadConfig(ctx.drive, ctx.rootId);
-    accDirty();
-  }
-  if (!ctx.local && settings && !accMode()) accSetMode('drive'); // đã dùng sổ trên Drive: lần sau phiên hết hạn thì hỏi đăng nhập lại
-  if (!settings) {
-    if (allowNoBook) return { ctx, settings: null, body };
-    renderAccCreate(body, ctx);
+  let opened;
+  try {
+    opened = await accBook(ctx, (msg) => (body.innerHTML = `<div class="card muted">${esc(msg)}</div>`));
+  } catch (err) {
+    console.error(err);
+    body.innerHTML = `<div class="card"><h2>Chưa mở được sổ</h2><div class="banner warn small">${esc(err.message)}</div>
+      ${err.name === 'MigrateError' ? '<p class="small muted">Sổ Google Sheets cũ vẫn còn nguyên. Hãy báo lại lỗi này; không có dữ liệu nào bị đổi.</p>' : ''}
+      ${/Sheets API/i.test(err.message) ? '<p class="small muted">Lần nâng cấp sổ này cần Google Sheets API (chỉ một lần). Bật Google Sheets API cho dự án Google Cloud rồi thử lại.</p>' : ''}
+      <div class="actions"><button class="btn primary" type="button" data-act="retry">Thử lại</button><button class="btn" type="button" data-act="mode">Đổi nơi lưu…</button></div></div>`;
+    $('[data-act=retry]', body).onclick = () => route();
+    $('[data-act=mode]', body).onclick = () => accModeDialog();
     return null;
   }
-  let data;
-  try {
-    data = await accData(ctx, settings);
-  } catch (err) {
-    if (err && err.code === 'structure') {
-      body.innerHTML = `<div class="card"><h2>Sổ kế toán bị thiếu tab hoặc cột</h2><div class="banner warn small">${esc(err.message)}</div>
-        <p class="small muted">Có thể ai đó đã xoá / đổi tên tab hoặc tên cột trong Google Sheets. Bấm “Dựng lại tab” để tạo lại tab còn thiếu (không xoá dữ liệu); tên cột thì cần khôi phục tay ở dòng 1.</p>
-        <div class="actions"><button class="btn primary" type="button" data-act="fix">Dựng lại tab</button>
-        ${ctx.local ? '' : `<a class="btn" href="${esc(settings.url || DocVault.ledgerSheetUrl(settings.spreadsheetId))}" target="_blank" rel="noopener">Mở Google Sheets</a>`}</div></div>`;
-      $('[data-act=fix]', body).onclick = (e) => busy(e.target, async () => {
-        await ctx.acc.setupBook(settings.spreadsheetId);
-        accDirty();
-        route();
-      });
-      return null;
-    }
-    throw err;
-  }
-  const { book, build, role } = data;
+  const store = opened.store;
+  ctx.acc = store;
+  const settings = opened.settings;
+  if (!ctx.local && !accMode()) accSetMode('drive'); // đã dùng sổ trên Drive: lần sau phiên hết hạn thì hỏi đăng nhập lại
+  const { book, build, role } = await accData(ctx);
   const c = book.company;
   const canEdit = role === 'accountant';
   if (!canEdit) root.classList.add('acc-ro');
   $('[data-el=sub]', root).innerHTML = `<b>${esc(c.name || 'Chưa đặt tên công ty')}</b>${c.taxCode ? ` · MST ${esc(c.taxCode)}` : ''} · ${c.regime === 'tt132' ? 'TT 132 (DN siêu nhỏ)' : 'TT 133 (DN nhỏ và vừa)'} · ${c.entity === 'cp' ? 'Công ty cổ phần' : 'Công ty TNHH'}
     · ${c.lockedThrough ? `🔒 đã khoá sổ tới ${accD(c.lockedThrough)}` : 'chưa khoá kỳ nào'}
     · <span class="chip-role ${canEdit ? '' : 'ro'}">${canEdit ? 'Kế toán' : 'Giám đốc — chỉ xem'}</span>`;
-  const bookPath = ctx.local ? `${ctx.rootName}/${ctx.local.pathOf(settings.spreadsheetId) || ''}` : '';
   $('[data-el=sub]', root).insertAdjacentHTML(
     'beforeend',
     ctx.local
       ? accIsTrial()
-        ? `<div class="banner small" style="margin-top:6px">🧪 <b>Dùng thử</b> — sổ đang lưu tạm trong trình duyệt này. <button class="btn sm primary" type="button" data-act="save-local">Lưu ra Desktop…</button> để có file Excel <code>HopDongOnline/Ke_toan/So_ke_toan.xlsx</code> mở được bằng Excel. <a href="javascript:void 0" data-act="mode">Nơi lưu khác</a></div>`
-        : `<div class="small muted">💻 Offline · sổ là file <code>${esc(bookPath)}</code> trên máy này — sửa trong Excel xong thì lưu, đóng Excel rồi bấm ↻ Tải lại. <a href="javascript:void 0" data-act="mode">Đổi nơi lưu</a></div>`
+        ? `<div class="banner small" style="margin-top:6px">🧪 <b>Dùng thử</b> — sổ đang lưu tạm trong trình duyệt này. <button class="btn sm primary" type="button" data-act="save-local">Lưu ra Desktop…</button> để giữ sổ trong một thư mục trên máy. <a href="javascript:void 0" data-act="mode">Nơi lưu khác</a></div>`
+        : `<div class="small muted">💻 Offline · sổ lưu trong thư mục <code>${esc(ctx.rootName)}/.data</code> trên máy này (bấm “Xuất Excel” để có file Excel). <a href="javascript:void 0" data-act="mode">Đổi nơi lưu</a></div>`
       : ` · <a href="javascript:void 0" data-act="mode" title="Google Drive hoặc thư mục trên máy (offline)">☁ Drive — đổi nơi lưu</a>`
   );
-  $('[data-el=head-actions]', root).innerHTML = `${
-    ctx.local
-      ? `<button class="btn" type="button" data-act="download" title="${esc(bookPath)}">${icon('file')}Tải bản sao Excel</button>`
-      : `<a class="btn" href="${esc(settings.url || DocVault.ledgerSheetUrl(settings.spreadsheetId))}" target="_blank" rel="noopener">${icon('file')}Mở Google Sheets</a>`
-  }
-    <button class="btn" type="button" data-act="reload" title="${ctx.local ? 'Đọc lại sổ từ file Excel (khi vừa sửa trong Excel)' : 'Đọc lại sổ từ Google Sheets (khi vừa sửa tay trong Sheets)'}">↻ Tải lại</button>`;
-  $('[data-act=reload]', root).onclick = () => {
-    accDirty();
-    ACC.local = null; // quét lại thư mục (file mới chép vào)
-    route();
-  };
+  $('[data-el=head-actions]', root).innerHTML = `<button class="acc-sync" type="button" data-el="sync" data-act="sync"></button>
+    <button class="btn" type="button" data-act="export" title="Tạo file Excel đầy đủ, dễ đọc — chạy cả khi offline">${icon('download')}Xuất Excel</button>`;
+  accPaintSync(store.status, root);
+  $('[data-act=sync]', root).onclick = (e) => busy(e.currentTarget, () => accSyncNow(store));
+  $('[data-act=export]', root).onclick = () => accExportModal({ ctx, settings, book, build, store });
   $('[data-act=mode]', root).onclick = () => accModeDialog();
   const saveLocal = $('[data-act=save-local]', root);
   if (saveLocal) saveLocal.onclick = (e) => busy(e.target, async () => {
     if (await accPickFolder()) route();
   });
-  if (c.name === ACC_SAMPLE_NAME && tab !== 'setup') {
+  if (store.hasDemo()) {
+    $('[data-el=demo]', root).innerHTML = `<div class="banner warn acc-demo">🧪 Đang xem <b>dữ liệu mẫu</b> để làm quen${canEdit ? ` — <button class="btn sm" type="button" data-act="demo-del">Xoá dữ liệu mẫu</button>` : ''}</div>`;
+    const del = $('[data-act=demo-del]', root);
+    if (del) del.onclick = (e) => accDemoDelete({ ctx, store, book }, e.target);
+  } else if (c.name === ACC_SAMPLE_NAME && tab !== 'setup') {
     $('[data-el=sub]', root).insertAdjacentHTML('beforeend', `<div class="small" style="margin-top:4px">✎ Đang dùng thông tin công ty mẫu — <a href="#/acc/setup">nhập tên, MST công ty</a> khi tiện.</div>`);
   }
-  if (ctx.local) $('[data-act=download]', root).onclick = (e) => busy(e.target, () => accDownloadBook(ctx, settings));
+  // Ghi từ máy offline vào kỳ đã khoá (task5.md 6.5): không chặn, chỉ báo để kế toán xem lại.
+  if (canEdit && store.flags.length) {
+    const fl = store.flags;
+    $('[data-el=remote]', root).insertAdjacentHTML('beforeend', `<div class="banner warn small acc-flags">⚠ ${fl.length} chứng từ được ghi từ máy offline vào kỳ đã khoá:
+      <ul>${fl.slice(0, 8).map((f) => `<li>${accD(f.date)} · ${esc(f.action || f.t)} — ${esc(f.user || '?')} (khoá tới ${accD(f.lockedThrough)})</li>`).join('')}${fl.length > 8 ? `<li>… và ${fl.length - 8} chứng từ khác</li>` : ''}</ul>
+      Kiểm tra lại báo cáo kỳ đó (mở khoá nếu cần lập lại). <button class="btn sm" type="button" data-act="flags-ok">Đã xem</button></div>`);
+    $('[data-act=flags-ok]', root).onclick = (e) => busy(e.target, async () => {
+      await store.clearFlags();
+      e.target.closest('.acc-flags').remove();
+    });
+  }
   $('[data-el=acc-nav]', root).innerHTML = accTabs().filter(([k]) => k !== 'stock' || c.trade || book.items.length)
     .filter(([k]) => canEdit || !['close', 'setup'].includes(k))
     .map(([k, href, label]) => `<a href="${href}" class="${k === tab ? 'active' : ''}">${label}</a>`)
     .join('');
   body.innerHTML = '';
-  if (canEdit) accSyncTxLog(ctx, settings.spreadsheetId, book);
-  return { ctx, settings, body, book, build, role, canEdit, sid: settings.spreadsheetId };
+  return { ctx, settings, body, book, build, role, canEdit, sid: settings.spreadsheetId, store };
 }
 
-/**
- * Tab Nhat_ky_giao_dich trong sổ: mọi giao dịch (hoá đơn, thanh toán, thu chi khác, góp vốn) mỗi dòng một giao dịch
- * kèm link hồ sơ. Sinh lại từ sổ mỗi khi sổ đổi (sau khi ghi / sửa / xoá ở bất kỳ trang nào) — chạy nền, không chặn trang.
- */
-const ACC_TXLOG_KEY = 'hdo-acc-txlog';
-function accSyncTxLog(ctx, sid, book) {
-  const rows = DocVault.transactionLog(book);
-  // chữ ký nội dung (hash djb2) — chỉ ghi lại tab khi nhật ký thật sự đổi
-  const text = JSON.stringify(rows);
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  const sig = `${rows.length}:${h}`;
-  const key = `${ACC_TXLOG_KEY}:${sid}`;
-  if (localStorage.getItem(key) === sig || ACC.txlogBusy) return;
-  ACC.txlogBusy = true;
-  ctx.acc
-    .writeTxLog(sid, rows)
-    .then(() => localStorage.setItem(key, sig))
-    .catch((err) => console.warn('Nhật ký giao dịch:', err))
-    .finally(() => (ACC.txlogBusy = false));
+// ---------- Xuất Excel (task5.md 6.7) ----------
+function accExportModal(a) {
+  const C = DocVault;
+  const book = a.book;
+  const years = [...new Set([...book.invoices, ...book.others, ...book.payments].map((x) => x.date.slice(0, 4)).filter(Boolean))].sort().reverse();
+  const opts = years
+    .map((y) => `<optgroup label="${y}">${accOpts([[`y:${y}`, `Năm ${y}`], ...[4, 3, 2, 1].map((q) => [`q:${y}:${q}`, `Quý ${q}/${y}`]), ...Array.from({ length: 12 }, (_, i) => 12 - i).map((m) => [`m:${y}:${m}`, `Tháng ${m}/${y}`])], '')}</optgroup>`)
+    .join('');
+  const m = modal('Xuất Excel (.xlsx)', `<form data-el="exp">
+    <label class="f"><span>Phạm vi</span><select name="period"><option value="all">Mọi kỳ</option>${opts}</select></label>
+    <div class="acc-choice"><span>Nội dung</span>
+      <label class="check"><input type="radio" name="scope" value="cash" ${accSimple() ? 'checked' : ''}> <span><b>Thu chi</b> — nhật ký thu chi + tổng hợp theo tháng</span></label>
+      <label class="check"><input type="radio" name="scope" value="full" ${accSimple() ? '' : 'checked'}> <span><b>Toàn bộ sổ</b> — thêm hoá đơn, thanh toán, vốn góp, TSCĐ, kho, nhật ký chung, cân đối số phát sinh</span></label></div>
+    ${a.ctx.local ? '' : `<label class="check"><input type="checkbox" name="drive"> <span>Lưu một bản lên Google Drive (<code>${esc(a.ctx.rootName || 'PSI_DOCS')}/${C.ACCOUNTING_FOLDER_NAME}/Xuat_Excel</code>) để giám đốc mở xem ngay trong Drive</span></label>`}
+    <p class="small muted">File tạo ngay trên máy (dùng được cả khi offline). Bản xuất chỉ để xem — sửa trong file không thay đổi sổ.</p>
+    <div class="form-foot"><button class="btn primary" type="submit">${icon('download')}Tạo file Excel</button></div></form>`);
+  const form = $('[data-el=exp]', m.el);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', form);
+    busy(btn, async () => {
+      btn.textContent = 'Đang tạo file…';
+      await new Promise((r) => setTimeout(r, 30)); // cho trình duyệt vẽ chữ "Đang tạo file…"
+      const per = form.period.value === 'all' ? null : accPeriodOf(form.period.value, book);
+      const range = C.exportRange(book, per ? per.from : '', per ? per.to : '', accToday());
+      const bytes = C.bookWorkbook(book, {
+        from: range.from,
+        to: range.to,
+        scope: ($('input[name=scope]:checked', form) || {}).value === 'full' ? 'full' : 'cash',
+        meta: { company: book.company, preparedBy: a.store.user || '', preparedAt: new Date().toLocaleString('vi-VN', { hour12: false }), log: await a.store.readLog() },
+      });
+      const name = C.bookExportName(book.company, range.from, range.to);
+      accDownload(bytes, name);
+      if (form.drive && form.drive.checked) {
+        btn.textContent = 'Đang lưu lên Drive…';
+        const folderId = await a.ctx.drive.ensurePath(a.ctx.rootId, [C.ACCOUNTING_FOLDER_NAME, 'Xuat_Excel']);
+        const fname = C.uniqueName(name, await a.ctx.drive.namesIn(folderId));
+        const up = await a.ctx.drive.uploadFile({ name: fname, parentId: folderId, data: bytes, mimeType: C.XLSX_MIME, description: 'Kế toán · bản xuất Excel để xem' });
+        await a.store.log(a.sid, 'Xuất Excel lên Drive', `${fname}${up.webViewLink ? ` — ${up.webViewLink}` : ''}`);
+        toast(`Đã tải file và lưu một bản lên Drive: ${C.ACCOUNTING_FOLDER_NAME}/Xuat_Excel/${fname}`, 'ok');
+      } else toast(`Đã tạo ${name}.`, 'ok');
+      m.close();
+    }).finally(() => {
+      btn.innerHTML = `${icon('download')}Tạo file Excel`;
+    });
+  };
+}
+
+// ---------- dữ liệu mẫu, xoá dữ liệu (task5.md 6.8) ----------
+/** Lần đầu nhập thật mà sổ còn dữ liệu mẫu: hỏi xoá trước. Trả về true nếu tiếp tục mở form nhập. */
+function accDemoGate(a) {
+  const s = a.ctx.acc;
+  if (!s || !s.hasDemo || !s.hasDemo() || s.demoKeep) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const m = modal('Sổ đang có dữ liệu mẫu', `<p>Xoá dữ liệu mẫu trước khi nhập thật?</p>
+      <p class="small muted">Dữ liệu mẫu chỉ để làm quen. Chọn “Giữ lại” thì lần sau không hỏi nữa — xoá lúc nào cũng được ở Thiết lập → Dữ liệu.</p>
+      <div class="form-foot"><button class="btn" type="button" data-act="keep">Giữ lại</button><button class="btn primary" type="button" data-act="del">Xoá rồi nhập</button></div>`);
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      m.close();
+      resolve(v);
+    };
+    $('.x', m.el).addEventListener('click', () => finish(false));
+    $('[data-act=keep]', m.el).onclick = () => s.setDemoKeep(true).finally(() => finish(true));
+    $('[data-act=del]', m.el).onclick = (e) => busy(e.target, async () => {
+      await s.removeDemo({ withRefs: true });
+      accDirty();
+      $$('[data-el=demo]').forEach((el) => (el.innerHTML = ''));
+      toast('Đã xoá dữ liệu mẫu.', 'ok');
+      finish(true);
+    });
+  });
+}
+
+/** Xoá mọi bản ghi mẫu; bản ghi thật đang trỏ tới bản ghi mẫu thì hỏi xoá kèm (mặc định) hay giữ. */
+function accDemoDelete(a, btn) {
+  const s = a.store || a.ctx.acc;
+  const refs = s.demoRefs();
+  const run = (withRefs) => busy(btn, async () => {
+    const n = await s.removeDemo({ withRefs });
+    accDirty();
+    toast(`Đã xoá ${n} bản ghi mẫu. Máy khác cũng xoá theo khi đồng bộ.`, 'ok');
+    route();
+  });
+  if (!refs.length) {
+    if (confirm('Xoá toàn bộ dữ liệu mẫu? Dữ liệu bạn đã nhập thật được giữ nguyên.')) run(true);
+    return;
+  }
+  const m = modal('Xoá dữ liệu mẫu', `<p>Có <b>${refs.length}</b> bản ghi bạn nhập thật đang gắn với dữ liệu mẫu:</p>
+    <ul class="small">${refs.slice(0, 12).map((r) => `<li>${esc(r.label)}</li>`).join('')}${refs.length > 12 ? `<li>… và ${refs.length - 12} bản ghi khác</li>` : ''}</ul>
+    <label class="check"><input type="radio" name="refs" value="1" checked> <span><b>Xoá kèm</b> (đề xuất) — thanh toán / TSCĐ của hoá đơn mẫu bị xoá, dòng hàng bỏ liên kết mặt hàng mẫu</span></label>
+    <label class="check"><input type="radio" name="refs" value="0"> <span><b>Giữ lại</b> — có thể báo lỗi "thanh toán trỏ tới hoá đơn không có" ở trang Khoá sổ</span></label>
+    <div class="form-foot"><button class="btn danger" type="button" data-act="ok">Xoá dữ liệu mẫu</button></div>`);
+  $('[data-act=ok]', m.el).onclick = () => {
+    const withRefs = ($('input[name=refs]:checked', m.el) || {}).value !== '0';
+    m.close();
+    run(withRefs);
+  };
+}
+
+/** Xoá toàn bộ dữ liệu thu chi / kế toán (giữ thông tin công ty, chứng từ trên Drive). Gõ XOA để xác nhận. */
+function accTruncateModal(a) {
+  const s = a.store || a.ctx.acc;
+  const m = modal('Xoá toàn bộ dữ liệu', `<p>Xoá <b>mọi</b> khoản thu chi, hoá đơn, vốn góp, TSCĐ, kho, bút toán tay… của sổ.</p>
+    <ul class="small"><li>Giữ thông tin công ty và các file chứng từ đã lưu trên Drive.</li>
+      <li><b>Các máy khác (điện thoại, máy tính khác) cũng bị xoá theo</b> khi đồng bộ.</li>
+      <li>Không tự tạo lại dữ liệu mẫu — muốn xem lại thì bấm “Tạo dữ liệu mẫu”.</li></ul>
+    <label class="f"><span>Gõ <b>XOA</b> để xác nhận</span><input type="text" name="confirm" autocomplete="off"></label>
+    <div class="form-foot"><button class="btn danger" type="button" data-act="ok" disabled>Xoá toàn bộ dữ liệu</button></div>`);
+  const input = $('input[name=confirm]', m.el);
+  const ok = $('[data-act=ok]', m.el);
+  input.oninput = () => (ok.disabled = input.value.trim().toUpperCase() !== 'XOA');
+  ok.onclick = () => busy(ok, async () => {
+    await s.truncateAll();
+    accDirty();
+    m.close();
+    toast('Đã xoá toàn bộ dữ liệu. Thông tin công ty được giữ lại.', 'ok');
+    if (location.hash === '#/acc') route();
+    else location.hash = '#/acc';
+  });
+  input.focus();
+}
+
+/** Khung "Dữ liệu" ở Thiết lập. */
+function accDataCardHtml(store) {
+  return `<div class="card acc-w" id="acc-data"><h2>Dữ liệu</h2>
+    <p class="small muted">${store.hasDemo() ? 'Sổ đang có <b>dữ liệu mẫu</b> (để làm quen) — xoá khi bắt đầu nhập thật.' : 'Dữ liệu mẫu giúp xem thử Thu chi, báo cáo, Xuất Excel.'} Áp dụng cho cả Thu chi lẫn Kế toán, trên mọi máy dùng chung sổ.</p>
+    <div class="actions">${store.hasDemo() ? '<button class="btn" type="button" data-act="demo-del">Xoá dữ liệu mẫu</button>' : '<button class="btn" type="button" data-act="demo-add">Tạo dữ liệu mẫu</button>'}
+      <span style="flex:1"></span><button class="btn danger" type="button" data-act="truncate">Xoá toàn bộ dữ liệu</button></div></div>`;
+}
+function accBindDataCard(a, scope) {
+  const s = a.store;
+  const add = $('[data-act=demo-add]', scope);
+  if (add) add.onclick = (e) => busy(e.target, async () => {
+    const n = await s.createDemo(accToday());
+    accDirty();
+    toast(`Đã tạo ${n} bản ghi mẫu.`, 'ok');
+    route();
+  });
+  const del = $('[data-act=demo-del]', scope);
+  if (del) del.onclick = (e) => accDemoDelete(a, e.target);
+  const tr = $('[data-act=truncate]', scope);
+  if (tr) tr.onclick = () => accTruncateModal(a);
 }
 
 // ---------- trang Nhật ký giao dịch ----------
@@ -480,7 +635,7 @@ async function viewAccTxLog(root, params, query) {
   a.body.innerHTML = `<div class="acc-toolbar"><div class="filters">
       <select data-f="period"><option value="all">Mọi kỳ</option>${years.map((y) => `<optgroup label="${y}">${accOpts([[`y:${y}`, `Năm ${y}`], ...[4, 3, 2, 1].map((q) => [`q:${y}:${q}`, `Quý ${q}/${y}`])], f.period)}</optgroup>`).join('')}</select>
       <input type="search" data-f="q" placeholder="Tìm đối tác, số chứng từ, diễn giải…"></div>
-      <span class="small muted">Tab <b>${C.TAB.txlog}</b> trong sổ kế toán — app tự cập nhật, không sửa tay.</span></div>
+      <span class="small muted">Mọi giao dịch của sổ, mỗi dòng một giao dịch kèm link hồ sơ — app tự tính từ chứng từ.</span></div>
     <div class="card"><div class="table-wrap" data-el="list"></div></div>`;
   const list = $('[data-el=list]', a.body);
   const render = () => {
@@ -511,26 +666,6 @@ async function viewAccTxLog(root, params, query) {
 }
 
 // ---------- chế độ đơn giản: Nhật ký thu chi (engine: cashJournal — dùng chung với app điện thoại) ----------
-/** Xoá sổ đang dùng (vào Thùng rác — Drive thật: khôi phục được 30 ngày) và tạo sổ mới trống, giữ thông tin công ty. */
-function accResetBook(a, btn) {
-  const where = a.ctx.local ? 'File sổ cũ bị xoá khỏi bộ nhớ trên máy này.' : 'File sổ cũ vào Thùng rác Google Drive (khôi phục được trong 30 ngày). Web và điện thoại sẽ cùng dùng sổ mới.';
-  if (!confirm(`Xoá sổ hiện tại và làm lại sổ mới trống?
-
-${where}
-Thông tin công ty được giữ lại; chứng từ đã lưu không bị xoá.`)) return;
-  busy(btn, async () => {
-    const C = DocVault;
-    await C.resetCashBook(a.ctx.acc, a.ctx.drive, a.ctx.rootId, a.ctx.local ? { name: C.ACCOUNTING_FILE_NAME } : {});
-    const config = await C.loadConfig(a.ctx.drive, a.ctx.rootId);
-    if (!a.ctx.local) dv.config = config;
-    ACC.checkedSid = (C.accountingSettingsOf(config) || {}).spreadsheetId;
-    accDirty();
-    toast(a.ctx.local ? 'Đã tạo sổ mới trống.' : 'Đã tạo sổ mới trống. Sổ cũ nằm trong Thùng rác Google Drive.', 'ok');
-    if (location.hash === '#/acc') route();
-    else location.hash = '#/acc';
-  });
-}
-
 async function viewAccSimpleLog(root, query = {}) {
   const a = await accOpen(root, 'log');
   if (!a) return;
@@ -546,8 +681,7 @@ async function viewAccSimpleLog(root, query = {}) {
       <input type="search" data-f="q" placeholder="Tìm nội dung, đối tác…"></div></div>
     <div class="grid stats" data-el="stats"></div>
     <div class="card"><div class="table-wrap" data-el="list"></div>
-      <p class="small muted">Mỗi dòng cũng được ghi vào tab <b>${C.TAB.txlog}</b> của sổ kèm link hồ sơ. Cần bút toán, báo cáo tài chính, tờ khai thuế? Bật <a href="#/acc/setup">chế độ kế toán đầy đủ</a> — dữ liệu đã ghi dùng tiếp, không nhập lại.</p>
-      ${a.canEdit ? '<div class="actions" style="margin-top:8px"><span style="flex:1"></span><button class="btn sm ghost danger" type="button" data-act="reset-book" title="Xoá sổ hiện tại, tạo sổ mới trống">Xoá sổ, làm lại sổ mới</button></div>' : ''}</div>`;
+      <p class="small muted">Web và app điện thoại dùng chung sổ này — nhập ở đâu cũng đồng bộ. Cần bút toán, báo cáo tài chính, tờ khai thuế? Bật <a href="#/acc/setup">chế độ kế toán đầy đủ</a> — dữ liệu đã ghi dùng tiếp, không nhập lại.</p></div>`;
   const list = $('[data-el=list]', a.body);
   const stat = (cls, ic, n, l) => `<div class="stat ${cls}"><div class="ico">${icon(ic)}</div><div><div class="n">${n}</div><div class="l">${l}</div></div></div>`;
   const render = () => {
@@ -575,10 +709,10 @@ async function viewAccSimpleLog(root, query = {}) {
   $('[data-f=period]', a.body).onchange = (e) => { f.period = e.target.value; render(); };
   $('[data-f=q]', a.body).oninput = (e) => { f.q = e.target.value.trim(); render(); };
   if (a.canEdit) {
-    $('[data-act=thu]', a.body).onclick = () => accSimpleTxModal(a, 'Thu');
-    $('[data-act=chi]', a.body).onclick = () => accSimpleTxModal(a, 'Chi');
-    $('[data-act=reset-book]', a.body).onclick = (e) => accResetBook(a, e.target);
-    if (query.add === 'thu' || query.add === 'chi') accSimpleTxModal(a, query.add === 'thu' ? 'Thu' : 'Chi');
+    const open = (flow) => accDemoGate(a).then((ok) => ok && accSimpleTxModal(a, flow));
+    $('[data-act=thu]', a.body).onclick = () => open('Thu');
+    $('[data-act=chi]', a.body).onclick = () => open('Chi');
+    if (query.add === 'thu' || query.add === 'chi') open(query.add === 'thu' ? 'Thu' : 'Chi');
   }
   render();
 }
@@ -835,57 +969,6 @@ function accBindChoices(form) {
   sync();
 }
 
-function renderAccCreate(body, ctx) {
-  const C = DocVault;
-  const t = accToday();
-  body.innerHTML = `<form class="card acc-setup" data-el="create" style="max-width:860px"><h2>Tạo sổ kế toán</h2>
-    <p class="muted">Nhập thông tin công ty và chọn chế độ. App tạo file ${ctx.local ? 'Excel' : 'Google Sheets'} <b>${esc(C.ACCOUNTING_FILE_NAME)}${ctx.local ? '.xlsx' : ''}</b> với đủ các tab (hoá đơn, góp vốn, TSCĐ, bút toán…). Người dùng không cần biết Nợ / Có: app tự định khoản theo TT 133 / TT 132.</p>
-    <h3>B1. Thông tin công ty</h3>${accCompanyFields({ startDate: `${t.slice(0, 4)}0101`, parValue: 10000, citRate: 0.2 })}
-    <h3>Chế độ</h3>${ACC_CHOICES}
-    <h3>B2. Thư mục ${ctx.local ? `trên máy (offline · <a href="javascript:void 0" data-act="mode">đổi</a>)` : 'trên Drive'}</h3><div data-el="folders"><p class="muted">Đang tải thư mục…</p></div>
-    <p class="small muted">Chứng từ (PDF / XML hoá đơn) lưu trong <code>Ke_toan/&lt;năm&gt;/Q&lt;quý&gt;/</code> cạnh file sổ. Sau khi tạo sổ: thêm cổ đông / thành viên, số dư đầu kỳ (nếu đang hoạt động) ở trang Thiết lập.</p>
-    <div class="form-foot"><button class="btn primary" type="submit" disabled>Tạo sổ kế toán</button></div></form>`;
-  const form = $('[data-el=create]', body);
-  const modeLink = $('[data-act=mode]', form);
-  if (modeLink) modeLink.onclick = () => accModeDialog();
-  accBindMoney(form);
-  accBindChoices(form);
-  const btn = $('button[type=submit]', form);
-  let choices = [];
-  (async () => {
-    const subs = await ctx.drive.listAll(`${C.qstr(ctx.rootId)} in parents and mimeType=${C.qstr(C.FOLDER_MIME)} and trashed=false`, { fields: 'id,name' });
-    const def = subs.find((f) => f.name === C.ACCOUNTING_FOLDER_NAME);
-    choices = [{ id: def ? def.id : null, path: `${ctx.rootName}/${C.ACCOUNTING_FOLDER_NAME}`, rec: true }]
-      .concat(subs.filter((f) => !def || f.id !== def.id).map((f) => ({ id: f.id, path: `${ctx.rootName}/${f.name}` })))
-      .concat([{ id: ctx.rootId, path: ctx.rootName }]);
-    $('[data-el=folders]', form).innerHTML = choices
-      .map((c, i) => `<label class="check"><input type="radio" name="acc-folder" value="${i}" ${i === 0 ? 'checked' : ''}> 📁 ${esc(c.path)} ${c.rec ? '<span class="chip">Đề xuất</span>' : ''}</label>`)
-      .join('');
-    btn.disabled = false;
-  })().catch((err) => {
-    $('[data-el=folders]', form).innerHTML = `<div class="banner warn small">${esc(err.message)}</div>`;
-  });
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    busy(btn, async () => {
-      const company = accReadCompany(form, {});
-      if (!company.name) return toast('Nhập tên công ty.', 'error');
-      if (!C.isValidYmd(company.startDate)) return toast('Chọn ngày bắt đầu ghi sổ.', 'error');
-      if (!company.service && !company.trade) return toast('Chọn ít nhất một hoạt động: dịch vụ hoặc thương mại.', 'error');
-      const pick = choices[Number(($('input[name=acc-folder]:checked', form) || {}).value || 0)];
-      btn.textContent = 'Đang tạo sổ…';
-      const folderId = pick.id || (await ctx.drive.findOrCreateFolder(C.ACCOUNTING_FOLDER_NAME, ctx.rootId));
-      const file = await ctx.acc.createBook(folderId, company);
-      await accSaveSettings(ctx, { spreadsheetId: file.id, folderId, url: ctx.local ? '' : file.webViewLink || C.ledgerSheetUrl(file.id) });
-      accDirty();
-      toast('Đã tạo sổ kế toán.', 'ok');
-      go('#/acc/setup');
-    }).finally(() => {
-      btn.textContent = 'Tạo sổ kế toán';
-    });
-  };
-}
-
 async function viewAccSetup(root) {
   const a = await accOpen(root, 'setup');
   if (!a) return;
@@ -918,11 +1001,12 @@ async function viewAccSetup(root) {
           <p class="small muted">Nhập Gmail của giám đốc: app chia sẻ quyền <b>xem</b> file sổ và thư mục chứng từ. Giám đốc mở app sẽ thấy Tổng quan và báo cáo, không có nút nhập liệu.</p>
           <div class="row"><label class="f"><span>Gmail giám đốc</span><input type="email" name="email" required placeholder="giamdoc@gmail.com"></label>
           <div class="form-foot" style="align-self:end"><button class="btn acc-w" type="submit">Chia sẻ quyền xem</button></div></div></form>`}
-        <div class="card"><h2>Nhật ký sổ</h2><div data-el="log" class="small muted">Đang tải…</div>
-          <div class="actions" style="margin-top:10px"><button class="btn sm acc-w" type="button" data-act="setup-tabs" title="Tạo lại các tab còn thiếu, không xoá dữ liệu">Dựng lại tab thiếu</button></div></div>
-        ${a.canEdit ? `<div class="card"><h2>Làm lại sổ mới</h2>
-          <p class="small muted">${a.ctx.local ? 'Xoá sổ hiện tại trên máy này' : 'Chuyển file sổ hiện tại vào Thùng rác Google Drive (khôi phục được trong 30 ngày)'} và tạo sổ mới trống. Giữ thông tin công ty; chứng từ đã lưu không bị xoá.${a.ctx.local ? '' : ' Điện thoại tự chuyển sang sổ mới.'}</p>
-          <div class="actions" style="margin-top:10px"><button class="btn sm danger acc-w" type="button" data-act="reset-book">Xoá sổ, làm lại sổ mới</button></div></div>` : ''}
+        <div class="card"><h2>Đồng bộ</h2>
+          <p class="small">Trạng thái: <button class="acc-sync" type="button" data-el="sync"></button></p>
+          <p class="small muted">${a.ctx.local ? 'Sổ lưu ngay trên máy (trình duyệt / thư mục đã chọn).' : 'Sổ lưu trong thư mục <b>.data</b> của Google Drive, mỗi lần ghi là một file nhỏ. Web và app điện thoại tự đồng bộ mỗi phút; mất mạng vẫn ghi được, có mạng sẽ tự gửi.'}</p>
+          <div class="actions" style="margin-top:10px"><button class="btn sm" type="button" data-act="sync-now">Đồng bộ ngay</button></div></div>
+        ${a.canEdit ? accDataCardHtml(a.store) : ''}
+        <div class="card"><h2>Nhật ký sổ</h2><div data-el="log" class="small muted">Đang tải…</div></div>
       </div>
     </div>
     ${c.status === 'existing' ? `<div class="card" id="acc-opening"><h2>Số dư đầu kỳ <span class="muted small">(tại ngày ${accD(C.prevDay(c.startDate || accToday()))})</span></h2>
@@ -979,20 +1063,19 @@ async function viewAccSetup(root) {
     e.preventDefault();
     busy($('button[type=submit]', share), async () => {
       const ids = [a.sid];
-      if (a.settings.folderId && a.settings.folderId !== a.ctx.rootId) ids.push(a.settings.folderId);
+      for (const name of ['Hop_dong_va_hoa_don', 'Ke_toan']) {
+        const f = await a.ctx.drive.findFolder(name, a.ctx.rootId).catch(() => null);
+        if (f && f.id) ids.push(f.id);
+      }
       await a.ctx.acc.shareWith(ids, share.email.value, 'reader');
       await a.ctx.acc.log(a.sid, 'Mời giám đốc xem', share.email.value.trim());
       toast(`Đã chia sẻ quyền xem cho ${share.email.value.trim()}.`, 'ok');
       share.reset();
     });
   };
-  $('[data-act=setup-tabs]', body).onclick = (e) => busy(e.target, async () => {
-    await a.ctx.acc.setupBook(a.sid);
-    accDirty();
-    toast('Đã kiểm tra và dựng lại các tab còn thiếu.', 'ok');
-  });
-  const resetBtn = $('[data-act=reset-book]', body);
-  if (resetBtn) resetBtn.onclick = (e) => accResetBook(a, e.target);
+  accPaintSync(a.store.status, body);
+  $('[data-act=sync-now]', body).onclick = (e) => busy(e.target, () => accSyncNow(a.store));
+  if (a.canEdit) accBindDataCard(a, body);
   a.ctx.acc.readLog(a.sid).then((log) => {
     $('[data-el=log]', body).innerHTML = log.length
       ? `<table class="t"><tbody>${log.slice(-12).reverse().map((l) => `<tr><td class="nowrap">${esc(fmtDateTime(l.at))}</td><td><b>${esc(l.action)}</b> ${esc(l.detail)}<div class="muted">${esc(l.user)}</div></td></tr>`).join('')}</tbody></table>`

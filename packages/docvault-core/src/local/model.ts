@@ -49,6 +49,8 @@ export interface QFile {
   parents: string[];
   trashed: boolean;
   appProperties?: Record<string, string>;
+  createdTime?: string;
+  modifiedTime?: string;
 }
 const STR = `'((?:\\\\.|[^'\\\\])*)'`;
 const unq = (s: string) => s.replace(/\\(.)/g, '$1');
@@ -63,6 +65,17 @@ export function parseQ(q: string): (f: QFile) => boolean {
     [new RegExp(`^name\\s*=\\s*${STR}`), (m) => (f) => f.name === unq(m[1])],
     [new RegExp(`^${STR} in parents`), (m) => (f) => f.parents.includes(unq(m[1]))],
     [/^trashed\s*=\s*(true|false)/, (m) => (f) => f.trashed === (m[1] === 'true')],
+    [
+      new RegExp(`^(createdTime|modifiedTime|name)\\s*(>=|<=|>|<)\\s*${STR}`),
+      (m) => (f) => {
+        const raw = (f as unknown as Record<string, string | undefined>)[m[1]] ?? '';
+        const want = unq(m[3]);
+        // thời điểm: so theo ms (Drive nhận cả dạng không có "Z" / không có phần nghìn giây)
+        const a = m[1] === 'name' ? raw : Date.parse(raw);
+        const b = m[1] === 'name' ? want : Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(want) ? want : `${want}Z`);
+        return m[2] === '>' ? a > b : m[2] === '>=' ? a >= b : m[2] === '<' ? a < b : a <= b;
+      },
+    ],
   ];
   while (rest) {
     const hit = clauses.map(([re, mk]) => [re.exec(rest), mk] as const).find(([m]) => m);

@@ -735,6 +735,17 @@ table.t tr.ledger-on td { background: var(--brand-soft); }
 .chip-role { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; background: var(--ok-soft); color: var(--ok); }
 .chip-role.ro { background: var(--warn-soft); color: var(--warn); }
 .acc-ro .acc-w { display: none !important; }
+.acc-sync { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d5dae6; background: #fff; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+.acc-sync::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #9aa3b5; flex: none; }
+.acc-sync.ok::before { background: #1f9d55; }
+.acc-sync.busy::before { background: #2f6fed; animation: acc-pulse 1s ease-in-out infinite; }
+.acc-sync.warn { border-color: #f0c36d; background: #fff8e6; }
+.acc-sync.warn::before { background: #e0a100; }
+.acc-sync.err { border-color: #f0a3a3; background: #fff0f0; color: #a61b1b; }
+.acc-sync.err::before { background: #d93025; }
+@keyframes acc-pulse { 50% { opacity: .3; } }
+.acc-demo, .acc-remote, .acc-flags { margin-bottom: 12px; }
+.acc-flags ul { margin: 6px 0; padding-left: 20px; }
 .acc-2col { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .acc-2col > .card, .acc-2col > div > .card:first-child { margin-top: 0; }
 .acc-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }

@@ -1,33 +1,38 @@
-// Thu chi trên điện thoại = sổ thu chi chung với web (Hợp Đồng Online → Kế toán): một file Google Sheets
-// PSI_DOCS/So_thu_chi trên Drive của tài khoản Google đang đăng nhập. Logic ghi sổ nằm trong docvault-core
-// (accounting/cashbook.ts) — web và điện thoại ghi giống hệt nhau.
+// Thu chi trên điện thoại = sổ chung với web (Kế toán): nhật ký commit JSON trên Drive PSI_DOCS/.data/book-<id>/
+// (task5.md), bản sao trong IndexedDB của máy. Logic ghi sổ nằm trong docvault-core (store/ + accounting/cashbook.ts)
+// — web và điện thoại ghi giống hệt nhau.
 //
-// Mỗi khoản luôn vào hàng đợi (IndexedDB "doc-vault-cashbook") trước rồi mới gửi: tải PDF chứng từ lên kho hồ sơ
-// (Hop_dong_va_hoa_don/<năm>/Q<n>), ghi link vào mục trong hàng đợi, sau đó ghi dòng vào sổ. Các dòng dùng ID suy từ
-// ID của mục → gửi lại sau khi rớt mạng không tải PDF lần hai và không ghi trùng.
+// Ghi một khoản = một commit vào sổ trên máy ngay (offline vẫn thấy trong danh sách), JsonStore tự gửi lên Drive khi có
+// mạng. Ảnh / PDF chứng từ vào hàng đợi riêng (IndexedDB "doc-vault-cashdocs"): có mạng thì tải lên kho hồ sơ
+// (Hop_dong_va_hoa_don/<năm>/Q<n>) rồi gắn link vào dòng sổ — dòng hiện "chờ chứng từ" tới lúc đó.
 import { useEffect, useState } from 'react';
 import { openDB, type IDBPDatabase } from 'idb';
 import {
-  type AccountingClient,
-  type AccountingSettings,
-  type CashJournalRow,
+  type Book,
   type CashTxInput,
-  type CompanySettings,
+  type JsonBookSettings,
+  type JsonStore,
+  type SyncStatus,
   appendCashTx,
+  bookExportName,
+  bookWorkbook,
   cashDocMeta,
-  cashJournal,
-  createAccountingClient,
+  cashTxRecords,
   defaultVatOf,
-  ensureCashBook,
-  resetCashBook,
-  ledgerSheetUrl,
+  exportRange,
+  IdbPersist,
+  idbNameOf,
+  openCachedJsonBook,
+  openJsonBook,
   randomId,
+  toYmd,
 } from 'docvault-core';
 import { ensureRoot, getDrive, isSignedIn } from './drive';
 
-const SETTINGS_KEY = 'cashbook-settings';
-const CACHE_KEY = 'cashbook-cache';
+const SETTINGS_KEY = 'cashbook-json';
+const COMPANY_KEY = 'cashbook-company';
 const MEMOS_KEY = 'cashbook-memos';
+const SOURCE = 'mobile';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -39,93 +44,169 @@ function readJson<T>(key: string, fallback: T): T {
 }
 const writeJson = (key: string, v: unknown) => localStorage.setItem(key, JSON.stringify(v));
 
-let client: AccountingClient | null = null;
-function getAcc(): AccountingClient {
-  client ??= createAccountingClient(getDrive());
-  client.user = 'mobile';
-  return client;
-}
-
 export const online = () => navigator.onLine && isSignedIn();
+const today = () => toYmd(new Date());
 
-// ---------- vị trí sổ ----------
-export function getSettings(): AccountingSettings | null {
-  return readJson<AccountingSettings | null>(SETTINGS_KEY, null);
+// ---------- mở sổ (một lần mỗi phiên) ----------
+const persistFor = (bookId: string) => new IdbPersist(idbNameOf(bookId));
+const openOpts = () => ({ persistFor, user: SOURCE, source: SOURCE, devicePrefix: 'mob' });
+
+let store: JsonStore | null = null;
+let opening: Promise<JsonStore> | null = null;
+const bookListeners = new Set<() => void>();
+const notifyBook = () => bookListeners.forEach((l) => l());
+
+export function getSettings(): JsonBookSettings | null {
+  return readJson<JsonBookSettings | null>(SETTINGS_KEY, null);
 }
 
-export function sheetUrl(s: AccountingSettings | null = getSettings()): string | null {
-  return s ? s.url || ledgerSheetUrl(s.spreadsheetId) : null;
-}
-
-/** Sổ của tài khoản Google này (tìm theo cấu hình chung / file do app tạo, chưa có thì tạo PSI_DOCS/So_thu_chi). */
-export async function resolveCashBook(): Promise<AccountingSettings & { created?: boolean }> {
-  const cached = getSettings();
-  if (!online()) {
-    if (cached) return cached;
-    throw new Error('offline');
-  }
-  const root = await ensureRoot();
-  const s = await ensureCashBook(getAcc(), getDrive(), root.id);
-  writeJson(SETTINGS_KEY, { spreadsheetId: s.spreadsheetId, folderId: s.folderId, url: s.url });
+function attach(s: JsonStore): JsonStore {
+  store = s;
+  const remember = () => {
+    const c = s.bookSync().company;
+    writeJson(COMPANY_KEY, { name: c.name, defaultVat: defaultVatOf(c) });
+  };
+  remember();
+  s.onChange(() => {
+    remember();
+    notifyBook();
+  });
+  s.onStatus(notifyBook);
+  notifyBook();
   return s;
 }
 
-// ---------- dữ liệu sổ (bản lưu trên máy để mở ngay / offline) ----------
-export interface CashCache {
-  spreadsheetId: string;
-  company: Pick<CompanySettings, 'name' | 'defaultVat'>;
-  rows: CashJournalRow[];
-  at: number;
+/**
+ * Sổ của tài khoản Google này. Có mạng: tìm / tạo / chuyển từ Google Sheets cũ (openJsonBook, như web).
+ * Offline: mở bản trên máy theo vị trí đã nhớ. Chưa từng mở sổ mà offline → lỗi 'offline'.
+ */
+export function getBook(): Promise<JsonStore> {
+  if (store) return Promise.resolve(store);
+  opening ??= (async () => {
+    const cached = getSettings();
+    if (online()) {
+      try {
+        const root = await ensureRoot();
+        const o = await openJsonBook(getDrive(), root.id, { ...openOpts(), today: today() });
+        writeJson(SETTINGS_KEY, o.settings);
+        return attach(o.store);
+      } catch (err) {
+        if (!cached) throw err;
+        console.error('[sổ] mở trên Drive lỗi, dùng bản trên máy', err);
+      }
+    }
+    if (!cached) throw new Error('offline');
+    return attach(await openCachedJsonBook(getDrive(), cached, openOpts()));
+  })().finally(() => (opening = null));
+  return opening;
 }
 
-export function cachedBook(): CashCache | null {
-  const c = readJson<CashCache | null>(CACHE_KEY, null);
-  return c && c.spreadsheetId === getSettings()?.spreadsheetId ? c : null;
+/** Thông tin công ty nhớ từ lần mở sổ trước (mở form ngay, không chờ sổ). */
+export function cachedCompany(): { name: string; defaultVat: string } | null {
+  return readJson<{ name: string; defaultVat: string } | null>(COMPANY_KEY, null);
 }
 
-/** Đọc lại sổ từ Google Sheets. */
-export async function refreshBook(): Promise<CashCache> {
-  const s = await resolveCashBook();
-  const book = await getAcc().readBook(s.spreadsheetId);
-  const c: CashCache = {
-    spreadsheetId: s.spreadsheetId,
-    company: { name: book.company.name, defaultVat: defaultVatOf(book.company) },
-    rows: cashJournal(book).slice(0, 300),
-    at: Date.now(),
-  };
-  writeJson(CACHE_KEY, c);
-  return c;
+export interface BookView {
+  store: JsonStore | null;
+  book: Book | null;
+  status: SyncStatus | null;
+  error: string;
+}
+
+/** Sổ đang mở + trạng thái đồng bộ (tự vẽ lại khi sổ đổi — kể cả do máy khác ghi). */
+export function useBook(): BookView {
+  const [view, setView] = useState<BookView>(() => ({ store, book: store?.bookSync() ?? null, status: store ? { ...store.status } : null, error: '' }));
+  useEffect(() => {
+    let alive = true;
+    const paint = () => alive && store && setView({ store, book: store.bookSync(), status: { ...store.status }, error: '' });
+    bookListeners.add(paint);
+    getBook()
+      .then(paint)
+      .catch((err) => alive && setView((v) => ({ ...v, error: err instanceof Error ? err.message : String(err) })));
+    return () => {
+      alive = false;
+      bookListeners.delete(paint);
+    };
+  }, []);
+  return view;
+}
+
+/** Đồng bộ ngay (nút "Đồng bộ ngay" / kéo để tải lại): gửi + nhận commit, gửi chứng từ đang chờ. */
+export async function syncNow(): Promise<SyncStatus> {
+  const s = await getBook();
+  const st = await s.sync();
+  await drainDocs().catch(console.error);
+  return st;
 }
 
 /**
- * Đổi thuế suất GTGT mặc định (ghi vào thông tin công ty trong sổ chung → web dùng theo, và ngược lại).
- * Cần có mạng.
+ * Đồng bộ ngầm: khi mở app, khi có mạng lại, khi quay lại app, mỗi 60 giây.
+ * JsonStore tự hẹn gửi 2 giây sau mỗi lần ghi.
  */
+export function useBookSync() {
+  useEffect(() => {
+    const run = () => {
+      if (!isSignedIn() && !getSettings()) return;
+      void migrateOldQueue()
+        .then(async () => {
+          if (online()) await syncNow();
+          else await getBook();
+        })
+        .catch((err) => err instanceof Error && err.message === 'offline' ? undefined : console.error('[sổ] đồng bộ', err));
+    };
+    run();
+    const onVis = () => document.visibilityState === 'visible' && run();
+    const timer = setInterval(() => document.visibilityState === 'visible' && online() && run(), 60_000);
+    window.addEventListener('online', run);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', run);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+}
+
+// ---------- thông tin công ty ----------
+/** Đổi thuế suất GTGT mặc định (ghi vào sổ chung → web dùng theo). Offline vẫn ghi, có mạng tự gửi. */
 export async function saveDefaultVat(rate: string): Promise<void> {
-  const s = await resolveCashBook();
-  const acc = getAcc();
-  const company = await acc.readCompany(s.spreadsheetId);
-  await acc.saveCompany(s.spreadsheetId, { ...company, defaultVat: rate });
-  const c = cachedBook();
-  if (c) writeJson(CACHE_KEY, { ...c, company: { ...c.company, defaultVat: rate } });
+  const s = await getBook();
+  await s.saveCompany('', { ...s.bookSync().company, defaultVat: rate });
 }
 
-/**
- * Làm lại sổ thu chi mới trống: file sổ cũ vào Thùng rác Google Drive (khôi phục được 30 ngày), tạo file mới,
- * web và các máy khác tự theo file mới. Xoá luôn các khoản chưa đồng bộ trên máy này. Cần có mạng.
- */
-export async function resetCashbook(): Promise<void> {
-  if (!online()) throw new Error('offline');
-  const root = await ensureRoot();
-  const s = await resetCashBook(getAcc(), getDrive(), root.id);
-  writeJson(SETTINGS_KEY, { spreadsheetId: s.spreadsheetId, folderId: s.folderId, url: s.url });
-  localStorage.removeItem(CACHE_KEY);
-  await (await getDb()).clear(STORE);
-  notify();
-  await refreshBook().catch(() => undefined);
+// ---------- dữ liệu mẫu / xoá dữ liệu (dùng chung với web: Thiết lập → Dữ liệu) ----------
+export async function createDemo(): Promise<number> {
+  return (await getBook()).createDemo(today());
+}
+export async function removeDemo(): Promise<number> {
+  return (await getBook()).removeDemo({ withRefs: true });
+}
+export async function keepDemo(): Promise<void> {
+  await (await getBook()).setDemoKeep(true);
+}
+/** Xoá toàn bộ dữ liệu thu chi / kế toán (giữ thông tin công ty) — các máy khác xoá theo khi đồng bộ. */
+export async function truncateAll(): Promise<void> {
+  const s = await getBook();
+  await s.truncateAll();
+  await (await getDocsDb()).clear(DOCS);
+  notifyDocs();
 }
 
-/** Nội dung đã nhập gần đây (gợi ý khi gõ). */
+/** File Excel (.xlsx) của sổ — chạy cả khi offline. */
+export async function exportExcel(scope: 'cash' | 'full' = 'cash'): Promise<{ name: string; blob: Blob }> {
+  const s = await getBook();
+  const book = s.bookSync();
+  const range = exportRange(book, '', '', today());
+  const bytes = bookWorkbook(book, {
+    from: range.from,
+    to: range.to,
+    scope,
+    meta: { company: book.company, preparedBy: s.user, preparedAt: new Date().toLocaleString('vi-VN', { hour12: false }), log: await s.readLog() },
+  });
+  return { name: bookExportName(book.company, range.from, range.to), blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) };
+}
+
+// ---------- nội dung đã nhập gần đây (gợi ý khi gõ) ----------
 export function recentMemos(): string[] {
   return readJson<string[]>(MEMOS_KEY, []);
 }
@@ -135,145 +216,225 @@ function rememberMemo(memo: string) {
   writeJson(MEMOS_KEY, [r, ...recentMemos().filter((x) => x.toLowerCase() !== r.toLowerCase())].slice(0, 40));
 }
 
-// ---------- hàng đợi ----------
-export interface PendingCash {
-  /** = input.id */
+// ---------- hàng đợi chứng từ ----------
+export interface PendingDoc {
+  /** = input.id của khoản thu chi */
   id: string;
-  input: CashTxInput;
+  /** Bảng + ID dòng chính trong sổ, và trường chứa link */
+  table: 'purchases' | 'sales' | 'others';
+  recordId: string;
+  field: 'pdfUrl' | 'docUrl';
+  input: Pick<CashTxInput, 'flow' | 'kind' | 'date' | 'memo' | 'party' | 'amount'>;
   tag: string;
   docName: string;
   /** ArrayBuffer thay vì Blob: WKWebView cũ lưu Blob vào IndexedDB không ổn định. */
-  pdf: ArrayBuffer | null;
+  pdf: ArrayBuffer;
+  /** Đã tải lên mà chưa gắn vào sổ (gửi lại không tải lần hai) */
+  url?: string;
   createdAt: string;
   attempts: number;
   lastError?: string;
 }
 
-const DB_NAME = 'doc-vault-cashbook';
-const STORE = 'pending';
-let dbPromise: Promise<IDBPDatabase> | null = null;
-function getDb() {
-  dbPromise ??= openDB(DB_NAME, 1, {
+const DOCS_DB = 'doc-vault-cashdocs';
+const DOCS = 'docs';
+let docsDb: Promise<IDBPDatabase> | null = null;
+function getDocsDb() {
+  docsDb ??= openDB(DOCS_DB, 1, {
     upgrade(db) {
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(DOCS)) db.createObjectStore(DOCS, { keyPath: 'id' });
     },
   });
-  return dbPromise;
+  return docsDb;
 }
+const docListeners = new Set<() => void>();
+const notifyDocs = () => docListeners.forEach((l) => l());
 
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((l) => l());
-
-export async function listPending(): Promise<PendingCash[]> {
-  const all = (await (await getDb()).getAll(STORE)) as PendingCash[];
+export async function listPendingDocs(): Promise<PendingDoc[]> {
+  const all = (await (await getDocsDb()).getAll(DOCS)) as PendingDoc[];
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
-
-export async function removePending(id: string) {
-  await (await getDb()).delete(STORE, id);
-  notify();
+export async function removePendingDoc(id: string) {
+  await (await getDocsDb()).delete(DOCS, id);
+  notifyDocs();
 }
 
-/** Gửi một mục: PDF vào kho hồ sơ (nếu chưa), rồi ghi sổ, rồi xoá khỏi hàng đợi. */
-async function send(item: PendingCash): Promise<void> {
-  const db = await getDb();
-  const s = await resolveCashBook();
-  const root = await ensureRoot();
-  if (item.pdf && !item.input.docUrl) {
+/** Tải một chứng từ lên kho hồ sơ rồi gắn link vào dòng sổ (đọc dòng mới nhất, chỉ đổi trường link). */
+async function sendDoc(item: PendingDoc): Promise<void> {
+  const db = await getDocsDb();
+  const s = await getBook();
+  if (!item.url) {
+    const root = await ensureRoot();
     const up = await getDrive().uploadDoc({
       rootId: root.id,
       meta: cashDocMeta(item.input, { tag: item.tag, docName: item.docName }),
       pdf: new Uint8Array(item.pdf),
       description: `Thu chi · ${item.input.flow} — ${item.input.memo}`,
-      extraAppProperties: { ketoan_tc: item.input.id },
+      extraAppProperties: { ketoan_tc: item.id },
     });
-    item = { ...item, input: { ...item.input, docUrl: up.webViewLink }, pdf: null };
-    await db.put(STORE, item);
+    item = { ...item, url: up.webViewLink };
+    await db.put(DOCS, item);
   }
-  const company = await getAcc().readCompany(s.spreadsheetId);
-  await appendCashTx(getAcc(), s.spreadsheetId, company, item.input, 'mobile');
-  await db.delete(STORE, item.id);
-}
-
-async function attempt(item: PendingCash): Promise<boolean> {
-  try {
-    await send(item);
-    return true;
-  } catch (err) {
-    const db = await getDb();
-    const latest = ((await db.get(STORE, item.id)) as PendingCash | undefined) ?? item;
-    await db.put(STORE, { ...latest, attempts: latest.attempts + 1, lastError: err instanceof Error ? err.message : String(err) });
-    console.error('[cashbook] send failed', item.id, err);
-    return false;
-  } finally {
-    notify();
+  await s.sync(); // lấy bản mới nhất của dòng (máy khác có thể vừa sửa)
+  const cur = s.rows(item.table).find((r) => r.id === item.recordId);
+  if (cur && !cur[item.field]) {
+    await s.transaction('Gắn chứng từ', item.input.memo, (st) => st.update('', item.table, { ...cur, [item.field]: item.url }, SOURCE));
   }
+  await db.delete(DOCS, item.id);
 }
 
 let draining: Promise<number> | null = null;
-/** Gửi lần lượt các khoản đang chờ. Chỉ một lượt chạy tại một thời điểm. */
-export function drainCashbook(): Promise<number> {
+/** Gửi lần lượt các chứng từ đang chờ. Chỉ một lượt chạy tại một thời điểm. */
+export function drainDocs(): Promise<number> {
   if (draining) return draining;
   draining = (async () => {
     if (!online()) return 0;
     let done = 0;
-    for (const item of (await listPending()).reverse()) if (await attempt(item)) done++;
+    const db = await getDocsDb();
+    for (const item of (await listPendingDocs()).reverse()) {
+      try {
+        await sendDoc(item);
+        done++;
+      } catch (err) {
+        const latest = ((await db.get(DOCS, item.id)) as PendingDoc | undefined) ?? item;
+        await db.put(DOCS, { ...latest, attempts: latest.attempts + 1, lastError: err instanceof Error ? err.message : String(err) });
+        console.error('[thu chi] gửi chứng từ lỗi', item.id, err);
+      } finally {
+        notifyDocs();
+      }
+    }
     return done;
   })().finally(() => (draining = null));
   return draining;
 }
 
+/** Chứng từ đang chờ gửi (tự cập nhật). */
+export function usePendingDocs(): PendingDoc[] {
+  const [items, setItems] = useState<PendingDoc[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => listPendingDocs().then((x) => alive && setItems(x)).catch(() => {});
+    docListeners.add(load);
+    load();
+    return () => {
+      alive = false;
+      docListeners.delete(load);
+    };
+  }, []);
+  return items;
+}
+
+// ---------- ghi khoản thu / chi ----------
 export interface CashEntry extends Omit<CashTxInput, 'id' | 'docUrl'> {
   tag: string;
   docName: string;
   pdf: Blob | null;
 }
 
-/** Lưu khoản thu / chi: vào hàng đợi trước, có mạng thì gửi ngay. */
+/**
+ * Lưu khoản thu / chi: ghi vào sổ trên máy ngay (một commit), chứng từ vào hàng đợi; có mạng thì gửi luôn.
+ * 'synced': sổ và chứng từ đều đã lên Drive. 'queued': đã lưu trên máy, sẽ tự gửi.
+ */
 export async function recordCash(entry: CashEntry): Promise<'synced' | 'queued'> {
   const { tag, docName, pdf, ...rest } = entry;
-  const id = randomId();
-  const item: PendingCash = {
-    id,
-    input: { ...rest, id, memo: rest.memo.trim(), party: rest.party?.trim() || undefined },
-    tag,
-    docName,
-    pdf: pdf ? await pdf.arrayBuffer() : null,
-    createdAt: new Date().toISOString(),
-    attempts: 0,
-  };
-  await (await getDb()).put(STORE, item);
+  const s = await getBook();
+  const company = s.bookSync().company;
+  const input: CashTxInput = { ...rest, id: randomId(), memo: rest.memo.trim(), party: rest.party?.trim() || undefined };
+  const r = await s.transaction(`${input.flow === 'Thu' ? 'Thu' : 'Chi'} tiền`, input.memo, (st) => appendCashTx(st, '', company, input, SOURCE));
   rememberMemo(entry.memo);
-  notify();
-  if (!online()) return 'queued';
-  if (draining) await draining.catch(() => {});
-  const still = (await (await getDb()).get(STORE, id)) as PendingCash | undefined;
-  if (!still) return 'synced';
-  return (await attempt(still)) ? 'synced' : 'queued';
-}
-
-/** Các khoản đang chờ gửi (tự cập nhật). */
-export function usePendingCash(): PendingCash[] {
-  const [items, setItems] = useState<PendingCash[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const load = () => listPending().then((x) => alive && setItems(x)).catch(() => {});
-    listeners.add(load);
-    load();
-    return () => {
-      alive = false;
-      listeners.delete(load);
+  if (pdf) {
+    const isInv = input.kind === 'inv';
+    const item: PendingDoc = {
+      id: input.id,
+      table: isInv ? (input.flow === 'Chi' ? 'purchases' : 'sales') : 'others',
+      recordId: r.mainId,
+      field: isInv ? 'pdfUrl' : 'docUrl',
+      input: { flow: input.flow, kind: input.kind, date: input.date, memo: input.memo, party: input.party, amount: input.amount },
+      tag,
+      docName,
+      pdf: await pdf.arrayBuffer(),
+      createdAt: new Date().toISOString(),
+      attempts: 0,
     };
-  }, []);
-  return items;
+    await (await getDocsDb()).put(DOCS, item);
+    notifyDocs();
+  }
+  if (!online()) return 'queued';
+  const st = await s.sync();
+  if (pdf) await drainDocs().catch(() => 0);
+  const docsLeft = pdf ? (await listPendingDocs()).some((d) => d.id === input.id) : false;
+  return st.pending === 0 && st.phase !== 'error' && !docsLeft ? 'synced' : 'queued';
 }
 
-/** Tự gửi hàng đợi thu chi khi mở app và mỗi khi có mạng trở lại. */
-export function useCashbookAutoDrain() {
-  useEffect(() => {
-    const run = () => drainCashbook().catch(console.error);
-    run();
-    window.addEventListener('online', run);
-    return () => window.removeEventListener('online', run);
-  }, []);
+/** Kiểm tra trước khi lưu (cùng luật với lúc ghi): trả thông báo lỗi hoặc ''. */
+export function checkCash(entry: Omit<CashEntry, 'tag' | 'docName' | 'pdf'>): string {
+  const c = store?.bookSync().company;
+  if (!c) return '';
+  try {
+    cashTxRecords(c, { ...entry, id: 'check', memo: entry.memo.trim() });
+    return '';
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+// ---------- hàng đợi của bản cũ (sổ Google Sheets) → sổ JSON, một lần ----------
+interface OldPending {
+  id: string;
+  input: CashTxInput;
+  tag: string;
+  docName: string;
+  pdf: ArrayBuffer | null;
+  createdAt: string;
+}
+let migrated = false;
+/**
+ * Bản trước ghi khoản thu chi vào hàng đợi "doc-vault-cashbook" rồi mới ghi Google Sheets. Khoản nào còn kẹt
+ * (chưa gửi được) chuyển vào sổ JSON, cùng ID → không trùng nếu sổ cũ đã kịp có dòng đó (đã chuyển sang khi nâng cấp).
+ */
+async function migrateOldQueue(): Promise<void> {
+  if (migrated) return;
+  // WebView cũ chưa có indexedDB.databases(): khi đó mở thẳng DB cũ để kiểm tra
+  const dbs = typeof indexedDB.databases === 'function' ? await indexedDB.databases().catch(() => null) : null;
+  if (dbs && !dbs.some((d) => d.name === 'doc-vault-cashbook')) {
+    migrated = true;
+    return;
+  }
+  const old = await openDB('doc-vault-cashbook', 1, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('pending')) db.createObjectStore('pending', { keyPath: 'id' });
+    },
+  });
+  const items = (await old.getAll('pending')) as OldPending[];
+  if (!items.length) {
+    old.close();
+    migrated = true;
+    return;
+  }
+  const s = await getBook();
+  const company = s.bookSync().company;
+  for (const it of items.sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    const r = cashTxRecords(company, it.input);
+    const exists = s.rows(r.purchases.length ? 'purchases' : r.sales.length ? 'sales' : 'others').some((x) => x.id === r.mainId);
+    if (!exists) await s.transaction(`${it.input.flow} tiền`, `${it.input.memo} (từ hàng đợi bản cũ)`, (st) => appendCashTx(st, '', company, it.input, SOURCE));
+    if (it.pdf && !it.input.docUrl) {
+      const isInv = it.input.kind === 'inv';
+      await (await getDocsDb()).put(DOCS, {
+        id: it.input.id,
+        table: isInv ? (it.input.flow === 'Chi' ? 'purchases' : 'sales') : 'others',
+        recordId: r.mainId,
+        field: isInv ? 'pdfUrl' : 'docUrl',
+        input: it.input,
+        tag: it.tag,
+        docName: it.docName,
+        pdf: it.pdf,
+        createdAt: it.createdAt,
+        attempts: 0,
+      } satisfies PendingDoc);
+    }
+    await old.delete('pending', it.id);
+  }
+  old.close();
+  notifyDocs();
+  migrated = true;
 }
