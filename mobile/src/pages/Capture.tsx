@@ -88,7 +88,7 @@ export default function Capture() {
           <div className="bg-surface rounded-3xl p-5 flex items-center gap-4 border border-fg/5">
             <div className="w-14 h-16 rounded-lg bg-red-600 text-white font-black flex items-center justify-center text-sm shrink-0">PDF</div>
             <div className="min-w-0">
-              <p className="text-xs text-accent uppercase tracking-widest font-mono">{t('pdf_selected')}</p>
+              <p className="text-xs text-accent uppercase tracking-wider font-semibold">{t('pdf_selected')}</p>
               <p className="text-fg font-semibold truncate">{draft.picked.name}</p>
               <p className="text-dim text-xs">{fmtSize(draft.picked.blob.size)}</p>
             </div>

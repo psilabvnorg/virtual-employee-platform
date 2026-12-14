@@ -50,7 +50,7 @@ function PagePreview({ page, index, onClose }: { page: PageItem; index: number; 
         {error && <p className="mt-3 text-red-400 text-sm">{error}</p>}
         {text && (
           <div className="mt-3 bg-surface rounded-2xl p-4">
-            <p className="text-xs text-blue-400 uppercase tracking-widest font-mono mb-2">{t('extracted_text')}</p>
+            <p className="text-xs text-blue-400 uppercase tracking-wider font-semibold mb-2">{t('extracted_text')}</p>
             <pre className="text-fg text-sm whitespace-pre-wrap font-mono leading-relaxed select-text">{text}</pre>
           </div>
         )}

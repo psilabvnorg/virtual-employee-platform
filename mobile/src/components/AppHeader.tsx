@@ -56,7 +56,7 @@ export function AppHeader({ title, subtitle, onBack, right }: Props) {
           <span>{t('back')}</span>
         </button>
         <div className="flex-1 min-w-0 px-1">
-          {subtitle && <p className="text-[11px] text-dim uppercase tracking-widest font-mono truncate">{subtitle}</p>}
+          {subtitle && <p className="text-[11px] text-dim uppercase tracking-wider font-semibold truncate">{subtitle}</p>}
           <h1 className="text-lg font-bold text-fg truncate leading-tight">{title}</h1>
         </div>
         {right && <div className="shrink-0 flex items-center">{right}</div>}

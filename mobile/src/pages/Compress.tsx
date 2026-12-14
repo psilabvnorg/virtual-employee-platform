@@ -242,7 +242,7 @@ export default function Compress() {
             ) : (
               <>
                 <section>
-                  <p className="text-xs text-dim uppercase tracking-widest font-mono mb-2">{t('compress_target')}</p>
+                  <p className="text-xs text-dim uppercase tracking-wider font-semibold mb-2">{t('compress_target')}</p>
                   <div className="grid grid-cols-4 gap-2">
                     {COMPRESS_TARGETS.map((b) => {
                       const on = !custom && target === b;
