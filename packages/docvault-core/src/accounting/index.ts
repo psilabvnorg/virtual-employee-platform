@@ -22,6 +22,7 @@ export * from './templates/index.ts';
 export * from './sheets.ts';
 export * from './flow.ts';
 export * from './txlog.ts';
+export * from './banks.ts';
 export * from './cashbook.ts';
 export * from './demo.ts';
 export * from './store.ts';

@@ -1,11 +1,11 @@
 // Trạng thái sổ JSON ↔ Book (engine kế toán không đổi). Dùng lại bookFromTables của sổ Sheets nên kiểu dữ liệu
 // được chuẩn hoá giống hệt khi đọc từ Google Sheets.
 import { bookFromTables, invoiceRow, type TableName } from '../accounting/sheets.ts';
-import { type Book, type CompanySettings, defaultCompany, type JournalEntry } from '../accounting/types.ts';
+import { type Book, type CashAccount, type CompanySettings, defaultCompany, type JournalEntry } from '../accounting/types.ts';
 import { clean, liveData, liveRows, OPENING_ID, type Rec, type RecordRow, type State, type StoreTable } from './ops.ts';
 
 /** Bảng có ID dùng chung tên giữa sổ Sheets và sổ JSON. */
-export const KEYED_TABLES = ['shareholders', 'contributions', 'purchases', 'sales', 'payments', 'assets', 'prepaids', 'others', 'items', 'stock'] as const;
+export const KEYED_TABLES = ['shareholders', 'contributions', 'purchases', 'sales', 'payments', 'assets', 'prepaids', 'others', 'items', 'stock', 'cashAccounts'] as const;
 export type KeyedTable = (typeof KEYED_TABLES)[number];
 
 /** Thứ tự ổn định trên mọi máy: theo HLC lúc tạo bản ghi (_c), rồi theo ID. */
@@ -49,13 +49,33 @@ export function manualEntriesOf(state: State): JournalEntry[] {
   });
 }
 
+export function cashAccountsOfState(state: State): CashAccount[] {
+  return rowsOf(state, 'cashAccounts').map((d) => {
+    const n = (x: unknown) => (x === undefined || x === null || x === '' ? undefined : Number(x) || 0);
+    const s = (x: unknown) => (x === undefined || x === null || x === '' ? undefined : String(x));
+    return clean({
+      id: String(d.id),
+      owner: d.owner === 'personal' ? 'personal' : 'company',
+      kind: d.kind === 'cash' ? 'cash' : 'bank',
+      bank: s(d.bank),
+      number: s(d.number),
+      holder: s(d.holder),
+      label: s(d.label),
+      openingBalance: n(d.openingBalance),
+      openingDate: s(d.openingDate),
+      archived: d.archived ? true : undefined,
+    }) as unknown as CashAccount;
+  });
+}
+
 /** Dựng Book từ trạng thái sổ JSON. */
 export function bookOf(state: State): Book {
   const t: Partial<Record<TableName, Rec[]>> = {};
-  for (const name of KEYED_TABLES) t[name] = rowsOf(state, name);
+  for (const name of KEYED_TABLES) if (name !== 'cashAccounts') t[name] = rowsOf(state, name);
   t.opening = openingRows(state);
   const book = bookFromTables(companyOf(state), t);
   book.manualEntries = manualEntriesOf(state);
+  book.cashAccounts = cashAccountsOfState(state);
   return book;
 }
 
@@ -76,6 +96,7 @@ export function bookTables(book: Book): { company: Rec; tables: Record<KeyedTabl
       items: book.items.map(asRec),
       stock: book.stockMoves.map(asRec),
       manualEntries: book.manualEntries.map(asRec),
+      cashAccounts: (book.cashAccounts ?? []).map(asRec),
     },
     opening: book.opening.map(asRec),
   };

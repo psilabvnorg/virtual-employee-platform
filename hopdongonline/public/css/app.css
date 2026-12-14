@@ -873,3 +873,23 @@ a.card.mfg-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg
 .store-preview.off { opacity: .5; filter: grayscale(1); }
 .store-preview.off .drive-tree { background: #f6f7fa; box-shadow: none; border-style: dashed; }
 @media (max-width: 760px) { .store-body { grid-template-columns: 1fr; } .store-seg button { font-size: 13px; padding: 9px 6px; } }
+
+/* task6: chọn / lọc tài khoản tiền, công tắc 2 nấc, dòng bấm được để sửa */
+.acc-accts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.acc-acct { border: 1px solid #d5dcf0; background: #fff; border-radius: 99px; padding: 7px 14px; font: inherit; font-size: 13.5px; cursor: pointer; color: var(--ink); transition: background .12s, border-color .12s, transform .1s; }
+.acc-acct:hover { border-color: var(--brand); color: var(--brand); }
+.acc-acct:active { transform: scale(.96); opacity: .7; }
+.acc-acct.sel { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.acc-acct.personal:not(.sel) { border-style: dashed; }
+.acc-acct.unassigned:not(.sel) { color: var(--muted); }
+.acc-acct.add { border-style: dashed; color: var(--brand); background: transparent; }
+.acc-seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 99px; background: #eef1f8; }
+.acc-seg button { border: 0; background: transparent; border-radius: 99px; padding: 7px 16px; font: inherit; font-size: 13.5px; cursor: pointer; color: var(--muted); }
+.acc-seg button.sel { background: var(--brand); color: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.acc-seg button:active { opacity: .7; }
+.acc-row-link { cursor: pointer; }
+.acc-row-link:hover td { background: #f5f7fd; }
+.acc-row-link.sel td { background: #eef2ff; }
+.acc-acct-sum { margin-bottom: 14px; }
+.acc-warn { color: var(--warn); margin: 4px 0 0; }
+.acc-warn:empty { display: none; }

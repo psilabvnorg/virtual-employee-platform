@@ -937,39 +937,89 @@ async function viewAccSimpleLog(root, query = {}) {
   const C = DocVault;
   const rows = C.cashJournal(a.book);
   const years = [...new Set(rows.map((r) => r.date.slice(0, 4)))].sort().reverse();
-  const f = { period: query.p || 'all', q: '' };
-  const cash = a.build.index.balance(['111', '112'], accToday());
+  // acct: 'all' = tổng (mọi tài khoản), hoặc ID tài khoản, '' = ngân hàng chưa gán (task6.md §4)
+  const f = { period: query.p || 'all', q: '', acct: query.tk ?? 'all' };
   a.body.innerHTML = `<div class="acc-toolbar">
       ${a.canEdit ? `<div class="actions"><button class="btn primary" type="button" data-act="thu">＋ Thu</button><button class="btn primary" type="button" data-act="chi">＋ Chi</button></div>` : '<div></div>'}
       <div class="filters">
       <select data-f="period"><option value="all">Mọi kỳ</option>${years.map((y) => `<optgroup label="${y}">${accOpts([[`y:${y}`, `Năm ${y}`], ...[4, 3, 2, 1].map((q) => [`q:${y}:${q}`, `Quý ${q}/${y}`]), ...Array.from({ length: 12 }, (_, i) => 12 - i).map((m) => [`m:${y}:${m}`, `Tháng ${m}/${y}`])], f.period)}</optgroup>`).join('')}</select>
       <input type="search" data-f="q" placeholder="Tìm nội dung, đối tác…"></div></div>
+    <div class="acc-acct-filter" data-el="accts"></div>
     <div class="grid stats" data-el="stats"></div>
+    <div class="card acc-acct-sum" data-el="sum"></div>
     <div class="card"><div class="table-wrap" data-el="list"></div>
-      <p class="small muted">Web và app điện thoại dùng chung sổ này — nhập ở đâu cũng đồng bộ. Cần bút toán, báo cáo tài chính, tờ khai thuế? Bật <a href="#/acc/setup">chế độ kế toán đầy đủ</a> — dữ liệu đã ghi dùng tiếp, không nhập lại.</p></div>`;
+      <p class="small muted">Web và app điện thoại dùng chung sổ này — nhập ở đâu cũng đồng bộ. Bấm vào một dòng để sửa số tiền, tài khoản… hoặc xoá. Cần bút toán, báo cáo tài chính, tờ khai thuế? Bật <a href="#/acc/setup">chế độ kế toán đầy đủ</a> — dữ liệu đã ghi dùng tiếp, không nhập lại.</p></div>`;
   const list = $('[data-el=list]', a.body);
   const stat = (cls, ic, n, l) => `<div class="stat ${cls}"><div class="ico">${icon(ic)}</div><div><div class="n">${n}</div><div class="l">${l}</div></div></div>`;
+  const accounts = C.cashAccountList(a.book, { archived: true });
+  const accById = new Map(accounts.map((x) => [x.id, x]));
+  const accName = (id) => (id === undefined ? '' : C.cashAccountLabel(accById.get(id)));
   const render = () => {
     const per = f.period === 'all' ? null : accPeriodOf(f.period, a.book);
     const q = C.slugify(f.q, 100);
-    const shown = rows
+    const inPeriod = rows
       .filter((r) => !per || (r.date >= per.from && r.date <= per.to))
-      .filter((r) => !q || C.slugify(`${r.type} ${r.docNo} ${r.party} ${r.memo}`, 400).includes(q));
+      .filter((r) => !q || C.slugify(`${r.type} ${r.docNo} ${r.party} ${r.memo} ${accName(r.accountId)}`, 400).includes(q));
+    const sums = C.cashAccountSummary(a.book, rows, inPeriod, per ? per.to : '99991231');
+    if (f.acct !== 'all' && !sums.some((x) => x.id === f.acct)) f.acct = 'all';
+    const shown = f.acct === 'all' ? inPeriod : inPeriod.filter((r) => r.accountId === f.acct);
     const { thu, chi } = C.cashTotals(shown);
+    // Hàng nút lọc: Tổng | Tiền mặt | VCB •3456 | TCB •7788 (cá nhân) | Chưa gán · ⚙ Tài khoản
+    $('[data-el=accts]', a.body).innerHTML = `<div class="acc-accts" role="tablist">
+      <button type="button" role="tab" class="acc-acct ${f.acct === 'all' ? 'sel' : ''}" data-acct="all">Tổng</button>
+      ${sums.map((x) => `<button type="button" role="tab" class="acc-acct ${f.acct === x.id ? 'sel' : ''} ${x.account && x.account.owner === 'personal' ? 'personal' : ''} ${x.id === '' ? 'unassigned' : ''}" data-acct="${esc(x.id)}">${x.account ? (x.account.kind === 'cash' ? '💵' : x.account.owner === 'personal' ? '👤' : '🏦') : '❔'} ${esc(x.label)}${x.account && x.account.owner === 'personal' ? ' · cá nhân' : ''}</button>`).join('')}
+      ${a.canEdit ? '<button type="button" class="acc-acct add" data-act="accts">⚙ Tài khoản</button>' : ''}</div>`;
+    $$('[data-acct]', a.body).forEach((b) => (b.onclick = () => { f.acct = b.dataset.acct; render(); }));
+    const manage = $('[data-act=accts]', a.body);
+    if (manage) manage.onclick = () => accAccountsManage(a, () => { accDirty(); route(); });
+    const one = f.acct === 'all' ? null : sums.find((x) => x.id === f.acct);
+    const company = sums.filter((x) => !x.account || x.account.owner !== 'personal');
+    const personal = sums.filter((x) => x.account && x.account.owner === 'personal');
+    const bal = (list) => list.reduce((s, x) => s + x.balance, 0);
     $('[data-el=stats]', a.body).innerHTML = `${stat('t-ok', 'inbox', `${accMoney(thu)} ₫`, 'Tổng thu')}${stat('t-seal', 'send', `${accMoney(chi)} ₫`, 'Tổng chi')}
-      ${stat(thu - chi >= 0 ? 't-violet' : 't-seal', 'coins', `${accMoney(thu - chi)} ₫`, 'Chênh lệch thu − chi')}${stat('', 'coins', `${accMoney(cash)} ₫`, 'Tiền hiện có (tiền mặt + ngân hàng)')}`;
+      ${stat(thu - chi >= 0 ? 't-violet' : 't-seal', 'coins', `${accMoney(thu - chi)} ₫`, 'Chênh lệch thu − chi')}${
+        one
+          ? stat('', 'coins', `${accMoney(one.balance)} ₫`, `Số dư ${esc(one.label)}${per ? ` tới ${accD(per.to)}` : ''}`)
+          : stat('', 'coins', `${accMoney(bal(company))} ₫`, 'Tiền của công ty (tiền mặt + ngân hàng)')
+      }`;
+    // Bảng nhỏ "Số dư theo tài khoản" (bấm để lọc)
+    $('[data-el=sum]', a.body).innerHTML = `<table class="t acc-t"><thead><tr><th>Tài khoản</th><th class="right">Thu</th><th class="right">Chi</th><th class="right">Số dư${per ? ` tới ${accD(per.to)}` : ''}</th></tr></thead><tbody>
+      ${[...company, ...personal].map((x) => `<tr class="acc-row-link ${f.acct === x.id ? 'sel' : ''}" data-acct="${esc(x.id)}"><td>${esc(x.label)}${x.account && x.account.owner === 'personal' ? ' <span class="badge signed">cá nhân</span>' : ''}${x.id === '' ? ' <span class="small muted">— khoản chuyển khoản cũ chưa chọn tài khoản</span>' : ''}</td>
+        <td class="right nowrap ledger-in">${x.thu ? accMoney(x.thu) : ''}</td><td class="right nowrap ledger-out">${x.chi ? accMoney(x.chi) : ''}</td><td class="right nowrap"><b>${accMoney(x.balance)}</b></td></tr>`).join('')}
+      </tbody>${personal.length ? `<tfoot><tr><td colspan="3" class="small muted">Số dư âm ở tài khoản cá nhân = công ty đang nợ chủ khoản đã chi hộ; dương = chủ đang giữ tiền của công ty.</td><td></td></tr></tfoot>` : ''}</table>
+      ${a.canEdit && sums.some((x) => x.id === '' && x.n) && company.filter((x) => x.account && x.account.kind === 'bank').length === 1
+        ? (() => { const only = company.find((x) => x.account && x.account.kind === 'bank'); return `<p class="small">Có khoản chuyển khoản cũ chưa chọn tài khoản. <button class="btn sm" type="button" data-act="assign" data-to="${esc(only.id)}">Gán tất cả cho ${esc(only.label)}</button></p>`; })()
+        : ''}`;
+    $$('[data-el=sum] [data-acct]', a.body).forEach((tr) => (tr.onclick = () => { f.acct = tr.dataset.acct; render(); }));
+    const assign = $('[data-act=assign]', a.body);
+    if (assign) assign.onclick = () => busy(assign, async () => {
+      const n = await C.assignUnassigned(a.store, a.store.bookSync(), assign.dataset.to);
+      accDirty();
+      toast(`Đã gán ${n} khoản.`, 'ok');
+      route();
+    });
     list.innerHTML = shown.length
-      ? `<table class="t acc-t"><thead><tr><th>Ngày</th><th>Nội dung</th><th class="right">Thu</th><th class="right">Chi</th><th>Hồ sơ</th></tr></thead><tbody>${shown
+      ? `<table class="t acc-t"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Tài khoản</th><th class="right">Thu</th><th class="right">Chi</th><th>Hồ sơ</th>${a.canEdit ? '<th></th>' : ''}</tr></thead><tbody>${shown
           .map((r) => {
             const money = (flow, cls) => (r.flow !== flow ? '' : r.open ? `<span class="muted">${accMoney(r.amount)}</span>` : `<span class="${cls}">${accMoney(r.amount)}</span>`);
-            const sub = [r.type, r.party, r.docNo && r.docNo !== '(chưa có số)' ? `HĐ ${r.docNo}` : '', r.account === '1111' ? 'tiền mặt' : r.account === '1121' ? 'chuyển khoản' : ''].filter(Boolean).join(' · ');
-            return `<tr><td class="nowrap">${accD(r.date)}</td>
+            const sub = [r.type, r.party, r.docNo && r.docNo !== '(chưa có số)' ? `HĐ ${r.docNo}` : ''].filter(Boolean).join(' · ');
+            const acc = r.accountId === undefined ? null : accById.get(r.accountId);
+            const editable = a.canEdit && r.base;
+            return `<tr class="${editable ? 'acc-row-link' : ''}" ${editable ? `data-edit="${esc(r.base)}" title="Bấm để sửa"` : ''}><td class="nowrap">${accD(r.date)}</td>
               <td>${esc(r.memo || r.party || r.type)}${r.open ? ` <span class="badge signed">${esc(r.open)}</span>` : ''}<div class="small muted">${esc(sub)}</div></td>
+              <td class="nowrap small">${r.accountId === undefined ? '' : `${esc(accName(r.accountId))}${acc && acc.owner === 'personal' ? ' <span class="badge signed">cá nhân</span>' : ''}`}</td>
               <td class="right nowrap">${money('Thu', 'ledger-in')}</td><td class="right nowrap">${money('Chi', 'ledger-out')}</td>
-              <td class="nowrap small">${r.docUrl ? `<a href="${esc(r.docUrl)}" target="_blank" rel="noopener">Mở hồ sơ</a>` : '<span class="muted">—</span>'}</td></tr>`;
+              <td class="nowrap small">${r.docUrl ? `<a href="${esc(r.docUrl)}" target="_blank" rel="noopener">Mở hồ sơ</a>` : '<span class="muted">—</span>'}</td>
+              ${a.canEdit ? `<td class="nowrap">${editable ? '<button class="btn sm" type="button" aria-label="Sửa">✎ Sửa</button>' : ''}</td>` : ''}</tr>`;
           })
-          .join('')}</tbody><tfoot><tr><td colspan="2"><b>${shown.length} giao dịch</b></td><td class="right nowrap"><b>${accMoney(thu)}</b></td><td class="right nowrap"><b>${accMoney(chi)}</b></td><td></td></tr></tfoot></table>`
-      : `<div class="empty"><h2>Chưa có khoản thu chi nào</h2><p class="muted">Bấm “＋ Thu” hoặc “＋ Chi”, chọn ảnh / PDF chứng từ, nhập số tiền và nội dung là xong.</p></div>`;
+          .join('')}</tbody><tfoot><tr><td colspan="3"><b>${shown.length} giao dịch</b></td><td class="right nowrap"><b>${accMoney(thu)}</b></td><td class="right nowrap"><b>${accMoney(chi)}</b></td><td colspan="${a.canEdit ? 2 : 1}"></td></tr></tfoot></table>`
+      : `<div class="empty"><h2>Chưa có khoản thu chi nào${f.acct !== 'all' ? ' ở tài khoản này' : ''}</h2><p class="muted">Bấm “＋ Thu” hoặc “＋ Chi”, chọn ảnh / PDF chứng từ, nhập số tiền và nội dung là xong.</p></div>`;
+    $$('tr[data-edit]', list).forEach((tr) =>
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('a')) return; // "Mở hồ sơ" vẫn mở chứng từ
+        accSimpleTxModal(a, null, tr.dataset.edit);
+      })
+    );
   };
   $('[data-f=period]', a.body).onchange = (e) => { f.period = e.target.value; render(); };
   $('[data-f=q]', a.body).oninput = (e) => { f.q = e.target.value.trim(); render(); };
@@ -978,6 +1028,7 @@ async function viewAccSimpleLog(root, query = {}) {
     $('[data-act=thu]', a.body).onclick = () => open('Thu');
     $('[data-act=chi]', a.body).onclick = () => open('Chi');
     if (query.add === 'thu' || query.add === 'chi') open(query.add === 'thu' ? 'Thu' : 'Chi');
+    if (query.edit) accSimpleTxModal(a, null, query.edit);
   }
   render();
 }

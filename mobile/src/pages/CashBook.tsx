@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { type CashJournalRow, type SyncStatus, cashJournal, cashTotals, formatVnd } from 'docvault-core';
+import { type CashJournalRow, type SyncStatus, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals, formatVnd } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { fmtYmd, openExternal } from '../lib/labels';
@@ -56,6 +56,8 @@ export default function CashBook() {
   const { store, book, status, error: openError } = useBook();
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
+  // Lọc theo tài khoản (task6.md §4): 'all' = tổng, '' = ngân hàng chưa gán
+  const [acct, setAcct] = useState<string>('all');
   const [busy, setBusy] = useState('');
   const [askDemo, setAskDemo] = useState<'thu' | 'chi' | null>(null);
   const [flash, setFlash] = useState<string>((location.state as { flash?: string } | null)?.flash ?? '');
@@ -96,13 +98,20 @@ export default function CashBook() {
     });
 
   const month = thisMonth();
-  const rows = (data?.rows ?? []).filter((r) => all || r.date.startsWith(month));
+  const inPeriod = (data?.rows ?? []).filter((r) => all || r.date.startsWith(month));
+  const sums = book ? cashAccountSummary(book, data?.rows ?? [], inPeriod) : [];
+  const accSel = acct !== 'all' && sums.some((x) => x.id === acct) ? acct : 'all';
+  const one = accSel === 'all' ? null : sums.find((x) => x.id === accSel);
+  const rows = accSel === 'all' ? inPeriod : inPeriod.filter((r) => r.accountId === accSel);
   const { thu, chi } = cashTotals(rows);
+  const accounts = book ? cashAccountList(book, { archived: true }) : [];
+  const accLabel = (id: string | undefined) => (id === undefined ? '' : id === '' ? t('cash_account_unassigned') : cashAccountLabel(accounts.find((a) => a.id === id)));
 
+  // Bấm dòng: sửa (khoản do chế độ đơn giản tạo); dòng khác thì mở chứng từ như trước.
   const Row = ({ r }: { r: CashJournalRow }) => (
     <button
       type="button"
-      onClick={() => r.docUrl && openExternal(r.docUrl)}
+      onClick={() => (r.base ? navigate(`/ledger/edit/${encodeURIComponent(r.base)}`) : r.docUrl && openExternal(r.docUrl))}
       className="w-full flex items-start gap-3 py-3 text-left border-b border-fg/5 last:border-0 active:bg-fg/5"
     >
       <div className="min-w-0 flex-1">
@@ -110,6 +119,7 @@ export default function CashBook() {
         <p className="text-xs text-dim mt-0.5 truncate">
           {fmtYmd(r.date)} · {r.type}
           {r.party ? ` · ${r.party}` : ''}
+          {r.accountId !== undefined && accSel === 'all' ? ` · ${accLabel(r.accountId)}` : ''}
           {r.docUrl ? ' · 📎' : ''}
         </p>
         {r.open && <span className="inline-block mt-1 text-[11px] text-amber-300 bg-amber-950/50 rounded-full px-2 py-0.5">{r.open}</span>}
@@ -161,12 +171,40 @@ export default function CashBook() {
           </button>
         </div>
 
+        {book && sums.length > 1 && (
+          <div className="-mx-4 px-4 flex gap-2 overflow-x-auto no-scrollbar" role="tablist">
+            {[{ id: 'all', label: t('cash_filter_all'), personal: false }, ...sums.map((x) => ({ id: x.id, label: x.id === '' ? t('cash_account_unassigned') : x.label, personal: x.account?.owner === 'personal', icon: x.account ? (x.account.kind === 'cash' ? '💵' : x.account.owner === 'personal' ? '👤' : '🏦') : '❔' }))].map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                role="tab"
+                aria-selected={accSel === x.id}
+                onClick={() => setAcct(x.id)}
+                className={`shrink-0 min-h-[40px] px-3.5 rounded-full text-sm border whitespace-nowrap ${accSel === x.id ? 'bg-accent text-on-accent border-accent font-semibold' : `bg-surface text-fg2 border-muted ${x.personal ? 'border-dashed' : ''}`}`}
+              >
+                {'icon' in x ? `${x.icon} ` : ''}
+                {x.label}
+                {x.personal ? ` · ${t('cash_account_personal')}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="bg-surface rounded-3xl p-4 border border-fg/5">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-dim">{all ? t('cash_all_time') : t('cash_this_month')}</span>
-            <button type="button" onClick={() => setAll((x) => !x)} className="text-xs text-accent font-semibold min-h-[32px] px-2">
-              {all ? t('cash_this_month') : t('cash_all_time')}
-            </button>
+          {/* Công tắc 2 nấc: Tháng này | Tất cả — nấc đang chọn tô màu nhấn. */}
+          <div role="tablist" className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-full bg-fg/5 border border-fg/10">
+            {([false, true] as const).map((v) => (
+              <button
+                key={String(v)}
+                type="button"
+                role="tab"
+                aria-selected={all === v}
+                onClick={() => setAll(v)}
+                className={`min-h-[36px] rounded-full text-sm font-semibold transition-colors ${all === v ? 'bg-accent text-on-accent shadow-sm' : 'text-dim'}`}
+              >
+                {v ? t('cash_all_time') : t('cash_this_month')}
+              </button>
+            ))}
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div>
@@ -182,6 +220,14 @@ export default function CashBook() {
               <p className={`font-bold tabular-nums text-sm ${thu - chi < 0 ? 'text-red-400' : 'text-fg'}`}>{formatVnd(thu - chi)}</p>
             </div>
           </div>
+          {one && (
+            <div className="flex items-center justify-between mt-3 pt-3 border-t border-fg/5 text-sm">
+              <span className="text-dim">
+                {t('cash_balance')} {one.id === '' ? t('cash_account_unassigned') : one.label}
+              </span>
+              <span className={`font-bold tabular-nums ${one.balance < 0 ? 'text-red-400' : 'text-fg'}`}>{formatVnd(one.balance)}</span>
+            </div>
+          )}
         </div>
 
         {pending.length > 0 && (
@@ -217,7 +263,11 @@ export default function CashBook() {
           ))}
           {rows.length > (all ? 500 : 300) && <p className="text-dim text-xs py-3 text-center">{t('cash_more_in_excel', { n: rows.length - (all ? 500 : 300) })}</p>}
         </div>
-        {data && <p className="text-[11px] text-dim text-center">{t('cash_sync_note')}</p>}
+        {data && (
+          <p className="text-[11px] text-dim text-center">
+            {t('cash_tap_to_edit')} {t('cash_sync_note')}
+          </p>
+        )}
       </div>
       <ConfirmDialog
         open={!!askDemo}

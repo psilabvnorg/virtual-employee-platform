@@ -30,7 +30,12 @@ export const invoiceLabel = (inv: Pick<Invoice, 'series' | 'number'>) =>
   inv.series || inv.number ? `${inv.series ? `${inv.series}-` : ''}${inv.number || '?'}` : '(chưa có số)';
 export const isCashCode = (a: string) => /^11[12]/.test(a);
 
-const cashOr = (a: string | undefined, fallback = '1121') => (a && isCashCode(a) ? a : fallback);
+/**
+ * TK ghi nhận tiền qua tài khoản ngân hàng CÁ NHÂN (giám đốc / chủ thu, chi hộ công ty — task6.md 3.3): tiền không
+ * vào quỹ / ngân hàng công ty mà thành khoản công ty nợ chủ (Có 3388) hoặc chủ giữ tiền của công ty (Nợ 3388).
+ */
+export const PERSONAL_CASH_CODE = '3388';
+const cashOr = (a: string | undefined, fallback = '1121') => (a && (isCashCode(a) || a === PERSONAL_CASH_CODE) ? a : fallback);
 
 /** TK Nợ của hoá đơn đầu vào theo phân loại. */
 export function purchaseDebitAccount(inv: Invoice, book: Pick<Book, 'company'>, asset?: FixedAsset): string {
