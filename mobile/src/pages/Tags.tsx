@@ -133,7 +133,7 @@ export default function Tags() {
         )}
 
         <section>
-          <p className="text-xs text-dim uppercase tracking-widest font-mono mb-2">{t('type_label')}</p>
+          <p className="text-xs text-dim uppercase tracking-wider font-semibold mb-2">{t('type_label')}</p>
           <div className="flex flex-wrap gap-2">
             {tags.map((tag) => (
               <button
@@ -181,7 +181,7 @@ export default function Tags() {
         </section>
 
         <label className="block">
-          <span className="text-xs text-dim uppercase tracking-widest font-mono">{t('name_label')}</span>
+          <span className="text-xs text-dim uppercase tracking-wider font-semibold">{t('name_label')}</span>
           <input
             type="text"
             value={draft.name}
@@ -194,7 +194,7 @@ export default function Tags() {
         </label>
 
         <label className="block">
-          <span className="text-xs text-dim uppercase tracking-widest font-mono">{t('date_label')}</span>
+          <span className="text-xs text-dim uppercase tracking-wider font-semibold">{t('date_label')}</span>
           <input
             type="date"
             value={ymdToIso(date)}
@@ -208,9 +208,9 @@ export default function Tags() {
         </label>
 
         <section className="bg-surface rounded-2xl p-4 border border-fg/5">
-          <p className="text-xs text-dim uppercase tracking-widest font-mono">{t('filename_preview')}</p>
+          <p className="text-xs text-dim uppercase tracking-wider font-semibold">{t('filename_preview')}</p>
           <p className="text-accent font-mono text-sm break-all mt-1">{fileName}</p>
-          <p className="text-xs text-dim uppercase tracking-widest font-mono mt-3">{t('folder_preview')}</p>
+          <p className="text-xs text-dim uppercase tracking-wider font-semibold mt-3">{t('folder_preview')}</p>
           <p className="text-fg2 font-mono text-xs break-all mt-1">
             {root?.name ?? 'PSI_DOCS'} / {folder}
           </p>

@@ -20,6 +20,35 @@ if (Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister()));
 }
 
+// iOS: khi bàn phím bật lên, WKWebView tự đẩy cả tài liệu lên để lộ ô nhập, kéo header lên dưới
+// Dynamic Island. #root mới là vùng cuộn (index.css), nên tài liệu luôn phải ở vị trí 0.
+if (Capacitor.getPlatform() === 'ios') {
+  const pin = () => {
+    if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+  };
+  window.addEventListener('scroll', pin, { passive: true });
+  window.visualViewport?.addEventListener('resize', pin);
+  document.addEventListener('focusout', () => setTimeout(pin, 50));
+}
+
+// Phản hồi chạm: phần tử bấm được nháy nhẹ (.tap-blink trong index.css) để người dùng biết nó bấm được.
+const TAPPABLE = 'button, a[href], [role="button"], [role="tab"], [role="switch"], label, select, input[type="checkbox"], input[type="radio"], summary';
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    const target = e.target as HTMLElement | null;
+    // Chạm vào ô nhập chữ (kể cả nằm trong <label>) thì không nháy.
+    if (target?.closest?.('textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])')) return;
+    const el = target?.closest?.(TAPPABLE) as HTMLElement | null;
+    if (!el || (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true' || el.dataset.noBlink !== undefined) return;
+    el.classList.remove('tap-blink');
+    void el.offsetWidth; // chạy lại animation khi chạm liên tiếp
+    el.classList.add('tap-blink');
+    el.addEventListener('animationend', () => el.classList.remove('tap-blink'), { once: true });
+  },
+  { passive: true, capture: true },
+);
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>

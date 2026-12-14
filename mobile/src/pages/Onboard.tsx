@@ -77,7 +77,7 @@ function RootStep({ user }: { user: GoogleUser }) {
       )}
       {!busy && (
         <div className="bg-surface rounded-2xl p-4 space-y-2">
-          <label className="block text-xs text-dim uppercase tracking-widest font-mono">{t('root_name_label')}</label>
+          <label className="block text-xs text-dim uppercase tracking-wider font-semibold">{t('root_name_label')}</label>
           <div className="flex gap-2">
             <input
               value={name}
@@ -144,7 +144,7 @@ export default function Onboard({ onComplete }: OnboardProps) {
     <div className="min-h-dvh bg-ink flex flex-col safe-top">
       <header className="px-4 pt-8 pb-2 flex flex-col items-center gap-2">
         <img src={LOGO_PATH} alt="PSI" className="w-16 h-16 rounded-2xl bg-white p-1 shrink-0" />
-        <p className="text-xs text-accent uppercase tracking-widest font-mono">Doc Vault</p>
+        <p className="text-xs text-accent uppercase tracking-wider font-semibold">Doc Vault</p>
       </header>
 
       <div className="flex justify-center gap-2 py-4">

@@ -9,11 +9,15 @@ import { useEffect, useState } from 'react';
 import { openDB, type IDBPDatabase } from 'idb';
 import {
   type Book,
+  type CashAccount,
   type CashTxInput,
   type JsonBookSettings,
   type JsonStore,
   type SyncStatus,
   appendCashTx,
+  deleteCashTx,
+  editCashTx,
+  saveCashAccount,
   bookExportName,
   bookWorkbook,
   cashDocMeta,
@@ -231,6 +235,8 @@ export interface PendingDoc {
   pdf: ArrayBuffer;
   /** Đã tải lên mà chưa gắn vào sổ (gửi lại không tải lần hai) */
   url?: string;
+  /** Thay chứng từ cũ (sửa khoản đã có link) */
+  replace?: boolean;
   createdAt: string;
   attempts: number;
   lastError?: string;
@@ -277,7 +283,7 @@ async function sendDoc(item: PendingDoc): Promise<void> {
   }
   await s.sync(); // lấy bản mới nhất của dòng (máy khác có thể vừa sửa)
   const cur = s.rows(item.table).find((r) => r.id === item.recordId);
-  if (cur && !cur[item.field]) {
+  if (cur && (!cur[item.field] || item.replace) && cur[item.field] !== item.url) {
     await s.transaction('Gắn chứng từ', item.input.memo, (st) => st.update('', item.table, { ...cur, [item.field]: item.url }, SOURCE));
   }
   await db.delete(DOCS, item.id);
@@ -340,30 +346,80 @@ export async function recordCash(entry: CashEntry): Promise<'synced' | 'queued'>
   const s = await getBook();
   const company = s.bookSync().company;
   const input: CashTxInput = { ...rest, id: randomId(), memo: rest.memo.trim(), party: rest.party?.trim() || undefined };
-  const r = await s.transaction(`${input.flow === 'Thu' ? 'Thu' : 'Chi'} tiền`, input.memo, (st) => appendCashTx(st, '', company, input, SOURCE));
+  const accounts = s.bookSync().cashAccounts ?? [];
+  const r = await s.transaction(`${input.flow === 'Thu' ? 'Thu' : 'Chi'} tiền`, input.memo, (st) => appendCashTx(st, '', company, input, SOURCE, accounts));
   rememberMemo(entry.memo);
-  if (pdf) {
-    const isInv = input.kind === 'inv';
-    const item: PendingDoc = {
-      id: input.id,
-      table: isInv ? (input.flow === 'Chi' ? 'purchases' : 'sales') : 'others',
-      recordId: r.mainId,
-      field: isInv ? 'pdfUrl' : 'docUrl',
-      input: { flow: input.flow, kind: input.kind, date: input.date, memo: input.memo, party: input.party, amount: input.amount },
-      tag,
-      docName,
-      pdf: await pdf.arrayBuffer(),
-      createdAt: new Date().toISOString(),
-      attempts: 0,
-    };
-    await (await getDocsDb()).put(DOCS, item);
-    notifyDocs();
-  }
+  if (input.accountId) rememberAccount(input.flow, input.accountId);
+  if (pdf) await queueDoc(input, r.mainId, { tag, docName, pdf });
+  return finish(s, input.id, !!pdf);
+}
+
+async function queueDoc(input: CashTxInput, mainId: string, o: { tag: string; docName: string; pdf: Blob; replace?: boolean }) {
+  const isInv = input.kind === 'inv';
+  const item: PendingDoc = {
+    id: input.id,
+    table: isInv ? (input.flow === 'Chi' ? 'purchases' : 'sales') : 'others',
+    recordId: mainId,
+    field: isInv ? 'pdfUrl' : 'docUrl',
+    input: { flow: input.flow, kind: input.kind, date: input.date, memo: input.memo, party: input.party, amount: input.amount },
+    tag: o.tag,
+    docName: o.docName,
+    pdf: await o.pdf.arrayBuffer(),
+    createdAt: new Date().toISOString(),
+    attempts: 0,
+    replace: o.replace || undefined,
+  };
+  await (await getDocsDb()).put(DOCS, item);
+  notifyDocs();
+}
+
+async function finish(s: JsonStore, id: string, pdf: boolean): Promise<'synced' | 'queued'> {
   if (!online()) return 'queued';
   const st = await s.sync();
   if (pdf) await drainDocs().catch(() => 0);
-  const docsLeft = pdf ? (await listPendingDocs()).some((d) => d.id === input.id) : false;
+  const docsLeft = pdf ? (await listPendingDocs()).some((d) => d.id === id) : false;
   return st.pending === 0 && st.phase !== 'error' && !docsLeft ? 'synced' : 'queued';
+}
+
+// ---------- sửa / xoá khoản thu chi, tài khoản tiền (task6.md §2, §3) ----------
+const LAST_ACCOUNT_KEY = (flow: string) => `cashbook-last-account-${flow}`;
+export const lastAccount = (flow: string): string | null => localStorage.getItem(LAST_ACCOUNT_KEY(flow));
+const rememberAccount = (flow: string, id: string) => localStorage.setItem(LAST_ACCOUNT_KEY(flow), id);
+
+/**
+ * Sửa khoản thu / chi (một commit trên máy, đồng bộ khi có mạng). `pdf` = chứng từ mới thay chứng từ cũ.
+ * Chứng từ đang chờ gửi của khoản này được trỏ sang dòng mới nếu đổi loại.
+ */
+export async function editCash(base: string, patch: Partial<CashTxInput>, doc?: { tag: string; docName: string; pdf: Blob | null }): Promise<'synced' | 'queued'> {
+  const s = await getBook();
+  const b = s.bookSync();
+  const r = await editCashTx(s, b.company, base, { ...patch, memo: patch.memo?.trim(), party: patch.party?.trim() || undefined }, b.cashAccounts ?? []);
+  if (patch.accountId && patch.flow) rememberAccount(patch.flow, patch.accountId);
+  const input: CashTxInput = { ...(patch as CashTxInput), id: base };
+  const db = await getDocsDb();
+  const waiting = (await db.get(DOCS, base)) as PendingDoc | undefined;
+  if (doc?.pdf) await queueDoc(input, r.mainId, { ...doc, pdf: doc.pdf, replace: true });
+  else if (waiting) {
+    const isInv = input.kind === 'inv';
+    await db.put(DOCS, { ...waiting, table: isInv ? (input.flow === 'Chi' ? 'purchases' : 'sales') : 'others', recordId: r.mainId, field: isInv ? 'pdfUrl' : 'docUrl' } satisfies PendingDoc);
+    notifyDocs();
+  }
+  return finish(s, base, !!doc?.pdf || !!waiting);
+}
+
+export async function deleteCash(base: string): Promise<void> {
+  const s = await getBook();
+  await deleteCashTx(s, s.bookSync().company, base);
+  await removePendingDoc(base).catch(() => undefined);
+  if (online()) void s.sync();
+}
+
+/** Thêm / sửa tài khoản tiền (đồng bộ cho web và máy khác). */
+export async function saveAccount(x: Partial<CashAccount>): Promise<CashAccount> {
+  const s = await getBook();
+  const acc = await saveCashAccount(s, x);
+  if (online()) void s.sync();
+  return acc;
 }
 
 /** Kiểm tra trước khi lưu (cùng luật với lúc ghi): trả thông báo lỗi hoặc ''. */
@@ -371,7 +427,7 @@ export function checkCash(entry: Omit<CashEntry, 'tag' | 'docName' | 'pdf'>): st
   const c = store?.bookSync().company;
   if (!c) return '';
   try {
-    cashTxRecords(c, { ...entry, id: 'check', memo: entry.memo.trim() });
+    cashTxRecords(c, { ...entry, id: 'check', memo: entry.memo.trim() }, store?.bookSync().cashAccounts ?? []);
     return '';
   } catch (err) {
     return err instanceof Error ? err.message : String(err);

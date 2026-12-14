@@ -156,6 +156,16 @@ export class DriveLog {
     return null;
   }
 
+  /**
+   * Dọn snapshot cũ (task6.md 1.2-B): giữ `keep` file mới nhất, chuyển vào Thùng rác các file cũ hơn **do chính
+   * thiết bị này tạo** (không đụng file của người khác — có thể không có quyền).
+   */
+  async pruneSnapshots(device: string, keep = 5): Promise<number> {
+    const old = (await this.listSnapshots()).slice(keep).filter((f) => f.name.replace(/\.json$/, '').endsWith(`-${device}`));
+    for (const f of old) await this.drive.trash(f.id);
+    return old.length;
+  }
+
   putSnapshot(s: Snapshot): Promise<DriveFile> {
     return this.drive.uploadFile({
       name: `s-${s.hlc}.json`,

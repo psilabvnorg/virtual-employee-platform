@@ -25,6 +25,8 @@ export const STORE_TABLES = [
   'opening',
   'manualEntries',
   'reports',
+  /** Tài khoản tiền: tiền mặt / ngân hàng công ty / ngân hàng cá nhân (task6.md §3) */
+  'cashAccounts',
 ] as const;
 export type StoreTable = (typeof STORE_TABLES)[number];
 
@@ -87,6 +89,13 @@ export interface Snapshot {
   /** seq lớn nhất (liền mạch từ 1) đã gộp, theo từng thiết bị */
   covers: Record<string, number>;
   truncatedAt: string;
+  /**
+   * createdTime của file commit mới nhất máy tạo snapshot đã đọc. Máy mới tải snapshot xong chỉ liệt kê commit từ
+   * mốc này (trừ độ lệch), không phải liệt kê lại mọi commit từ ngày lập sổ (task6.md 1.2-A). Snapshot cũ: không có.
+   */
+  cursor?: string;
+  /** Commit đã gộp nhưng nằm sau chỗ hổng của `covers` ("<thiết bị>:<seq>") */
+  seen?: string[];
   /** Mọi bản ghi, kể cả bia mộ (deleted) */
   records: RecordRow[];
   /** Nhật ký sổ gần nhất */

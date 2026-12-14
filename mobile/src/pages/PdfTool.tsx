@@ -386,7 +386,7 @@ export default function PdfTool() {
             </ol>
 
             <label className="block">
-              <span className="text-xs text-dim uppercase tracking-widest font-mono">{t('pdf_name')}</span>
+              <span className="text-xs text-dim uppercase tracking-wider font-semibold">{t('pdf_name')}</span>
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}

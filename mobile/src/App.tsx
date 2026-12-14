@@ -88,6 +88,7 @@ export default function App() {
         {/* Thu chi: sổ chung với web — PSI_DOCS/So_thu_chi (lib/cashbook.ts) */}
         <Route path="/ledger" element={guard(<CashBook />)} />
         <Route path="/ledger/new/:flow" element={guard(<CashTxNew />)} />
+        <Route path="/ledger/edit/:base" element={guard(<CashTxNew />)} />
         <Route path="/ledger/*" element={<Navigate to="/ledger" replace />} />
         <Route path="*" element={<Navigate to={onboarded ? HOME : '/onboard'} replace />} />
       </Routes>

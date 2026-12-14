@@ -5,13 +5,18 @@
 import type { DriveClient } from '../drive.ts';
 import type { DocMeta } from '../naming.ts';
 import { loadConfig } from '../tags.ts';
+import { formatVnd } from '../ledger/money.ts';
+import { bankShort } from './banks.ts';
 import { invoiceProblem } from './build.ts';
+import { PERSONAL_PAY_WARNING } from './checks.ts';
 import { accountingSettingsOf, saveAccountingSettings } from './flow.ts';
-import { postOther, TAB } from './posting.ts';
-import { type AccountingClient, type AccountingSettings, invoiceRow, TABLES } from './sheets.ts';
+import { formatYmd } from './period.ts';
+import { PERSONAL_CASH_CODE, postOther, TAB } from './posting.ts';
+import { rulesFor } from './rules.ts';
+import { type AccountingClient, type AccountingSettings, invoiceRow, newId, TABLES } from './sheets.ts';
 import type { AccountingStore } from './store.ts';
 import { transactionLog, type TxLogRow } from './txlog.ts';
-import { type Book, type CompanySettings, DEFAULT_VAT_RATE, defaultCompany, type Invoice, type OtherTx, type VatRate } from './types.ts';
+import { type Book, type CashAccount, type CompanySettings, DEFAULT_VAT_RATE, defaultCompany, type Invoice, type OtherTx, type VatRate } from './types.ts';
 
 export const CASHBOOK_FILE_NAME = 'So_thu_chi';
 export const CASHBOOK_SAMPLE_NAME = 'Công ty mẫu (sửa ở Thiết lập)';
@@ -69,8 +74,10 @@ export interface CashTxInput {
   amount: number;
   memo: string;
   party?: string;
-  /** 1111 / 1121 */
-  cashAccount: string;
+  /** 1111 / 1121 / 3388 — suy ra từ `accountId` nếu có */
+  cashAccount?: string;
+  /** Tài khoản tiền (task6.md §3): 'tk_cash' hoặc ID trong bảng cashAccounts. Ghi vào trường ledgerAccountId. */
+  accountId?: string;
   /** Chỉ với kind 'inv' — mặc định theo Thiết lập */
   vatRate?: string;
   docUrl?: string;
@@ -88,11 +95,21 @@ export interface CashTxRecords {
   mainId: string;
 }
 
+/** TK kế toán + ID tài khoản tiền của khoản thu / chi. */
+function resolveCash(input: CashTxInput, accounts: readonly CashAccount[]): { code: string; accountId?: string } {
+  if (!input.accountId) return { code: input.cashAccount || '1111' };
+  if (input.accountId === CASH_ACCOUNT_ID) return { code: '1111', accountId: CASH_ACCOUNT_ID };
+  const acc = accounts.find((a) => a.id === input.accountId);
+  if (!acc) throw new Error('Không tìm thấy tài khoản tiền đã chọn — có thể chưa đồng bộ. Chọn lại tài khoản.');
+  return { code: cashCodeOf(acc), accountId: acc.id };
+}
+
 /** Khoản thu / chi → các dòng ghi vào sổ. Ném lỗi nếu dữ liệu không ghi được. */
-export function cashTxRecords(company: CompanySettings, input: CashTxInput): CashTxRecords {
+export function cashTxRecords(company: CompanySettings, input: CashTxInput, accounts: readonly CashAccount[] = []): CashTxRecords {
   const out: CashTxRecords = { purchases: [], sales: [], payments: [], others: [], mainId: '' };
   if (!(input.amount > 0)) throw new Error('Số tiền phải lớn hơn 0.');
   if (!input.memo.trim()) throw new Error('Nhập nội dung.');
+  const cash = resolveCash(input, accounts);
   if (input.kind === 'inv') {
     const dir = input.flow === 'Chi' ? 'in' : 'out';
     const rate = input.vatRate || defaultVatOf(company);
@@ -121,7 +138,9 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput): Cas
     const p = invoiceProblem(inv);
     if (p) throw new Error(p);
     (dir === 'in' ? out.purchases : out.sales).push(invoiceRow(inv));
-    out.payments.push({ id: `pt_${input.id}`, date: input.date, invoiceId: inv.id, amount: input.amount, cashAccount: input.cashAccount });
+    const pay: Record<string, unknown> = { id: `pt_${input.id}`, date: input.date, invoiceId: inv.id, amount: input.amount, cashAccount: cash.code };
+    if (cash.accountId) pay.ledgerAccountId = cash.accountId;
+    out.payments.push(pay);
     out.mainId = inv.id;
     return out;
   }
@@ -131,8 +150,9 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput): Cas
     type: input.kind === 'luong' ? 'chi_phi' : input.kind,
     amount: input.amount,
     memo: input.memo.trim(),
-    cashAccount: input.cashAccount,
+    cashAccount: cash.code,
   };
+  if (cash.accountId) tx.ledgerAccountId = cash.accountId;
   if (input.party?.trim()) tx.party = input.party.trim();
   // Lương trả thẳng vào chi phí quản lý (6422), được trừ khi tính thuế TNDN.
   if (input.kind === 'luong') Object.assign(tx, { account: '6422', citNonDeductible: false });
@@ -144,8 +164,15 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput): Cas
 }
 
 /** Ghi khoản thu / chi vào sổ (JsonStore: một commit). Gọi lại với cùng input.id không ghi trùng (theo ID). */
-export async function appendCashTx(acc: Pick<AccountingStore, 'append'>, spreadsheetId: string, company: CompanySettings, input: CashTxInput, source = 'web'): Promise<CashTxRecords> {
-  const r = cashTxRecords(company, input);
+export async function appendCashTx(
+  acc: Pick<AccountingStore, 'append'>,
+  spreadsheetId: string,
+  company: CompanySettings,
+  input: CashTxInput,
+  source = 'web',
+  accounts: readonly CashAccount[] = [],
+): Promise<CashTxRecords> {
+  const r = cashTxRecords(company, input, accounts);
   if (r.purchases.length) await acc.append(spreadsheetId, 'purchases', r.purchases, source);
   if (r.sales.length) await acc.append(spreadsheetId, 'sales', r.sales, source);
   if (r.payments.length) await acc.append(spreadsheetId, 'payments', r.payments, source);
@@ -168,6 +195,10 @@ export interface CashJournalRow extends TxLogRow {
   flow: CashFlow;
   /** Hoá đơn chưa thanh toán / chờ nhập số tiền: hiện nhưng không cộng vào tổng */
   open?: string;
+  /** Tài khoản tiền: 'tk_cash', ID tài khoản, hoặc '' = ngân hàng chưa gán (task6.md 3.5) */
+  accountId?: string;
+  /** ID gốc nếu sửa / xoá được ở chế độ đơn giản (task6.md 2.1) */
+  base?: string;
 }
 
 /**
@@ -176,6 +207,25 @@ export interface CashJournalRow extends TxLogRow {
  */
 export function cashJournal(book: Book): CashJournalRow[] {
   const paid = new Set(book.payments.map((p) => p.invoiceId));
+  const known = new Set((book.cashAccounts ?? []).map((a) => a.id));
+  const invById = new Map(book.invoices.map((i) => [i.id, i]));
+  const src = new Map<string, { ledgerAccountId?: string; cashAccount?: string }>();
+  for (const p of book.payments) src.set(`${TAB.payments}/${p.id}`, p);
+  for (const o of book.others) src.set(`${TAB.others}/${o.id}`, o);
+  for (const c of book.contributions) src.set(`${TAB.contributions}/${c.id}`, c);
+  const baseOf = (r: TxLogRow): string | undefined => {
+    if (r.sourceTab === TAB.payments && r.sourceId.startsWith('pt_')) {
+      const base = r.sourceId.slice(3);
+      const p = book.payments.find((x) => x.id === r.sourceId);
+      const inv = p && invById.get(p.invoiceId);
+      return inv && (inv.id === `hdv_${base}` || inv.id === `hdr_${base}`) && !inv.lines.length ? base : undefined;
+    }
+    if (r.sourceTab === TAB.others && r.sourceId.startsWith('tck_')) {
+      const o = book.others.find((x) => x.id === r.sourceId);
+      return o && EDITABLE_OTHER.has(o.type) ? r.sourceId.slice(4) : undefined;
+    }
+    return undefined;
+  };
   const out: CashJournalRow[] = [];
   for (const r of transactionLog(book)) {
     const isInv = r.sourceTab === TAB.purchases || r.sourceTab === TAB.sales;
@@ -183,9 +233,311 @@ export function cashJournal(book: Book): CashJournalRow[] {
       if (paid.has(r.sourceId)) continue;
       const isIn = r.sourceTab === TAB.purchases;
       out.push({ ...r, flow: isIn ? 'Chi' : 'Thu', open: r.status === 'Chờ xử lý' ? 'Chờ nhập số tiền' : isIn ? 'Chưa trả' : 'Chưa thu' });
-    } else if (r.flow) out.push({ ...r, flow: r.flow });
+    } else if (r.flow) {
+      const s = src.get(`${r.sourceTab}/${r.sourceId}`);
+      out.push({ ...r, flow: r.flow, accountId: s ? accountIdOf(s, known) : '', base: baseOf(r) });
+    }
   }
   return out.reverse();
+}
+
+// ---------- tài khoản tiền (task6.md §3) ----------
+/** Tiền mặt của công ty: luôn có, không lưu thành bản ghi. */
+export const CASH_ACCOUNT_ID = 'tk_cash';
+export const CASH_ACCOUNT: CashAccount = { id: CASH_ACCOUNT_ID, owner: 'company', kind: 'cash', label: 'Tiền mặt' };
+
+/** Tài khoản để chọn / xem: Tiền mặt, rồi TK công ty, rồi TK cá nhân. */
+export function cashAccountList(book: Pick<Book, 'cashAccounts'>, opts: { archived?: boolean } = {}): CashAccount[] {
+  const list = (book.cashAccounts ?? []).filter((a) => opts.archived || !a.archived);
+  return [CASH_ACCOUNT, ...list.filter((a) => a.owner === 'company'), ...list.filter((a) => a.owner === 'personal')];
+}
+
+/** TK kế toán của tài khoản tiền: 1111 / 1121 / 3388 (cá nhân). */
+export function cashCodeOf(acc: Pick<CashAccount, 'owner' | 'kind'>): string {
+  if (acc.owner === 'personal') return PERSONAL_CASH_CODE;
+  return acc.kind === 'cash' ? '1111' : '1121';
+}
+
+/** Tên ngắn: "VCB •3456" / "Tiền mặt" / "Chưa gán". */
+export function cashAccountLabel(acc: CashAccount | undefined | null): string {
+  if (!acc) return 'Ngân hàng (chưa gán)';
+  if (acc.label?.trim()) return acc.label.trim();
+  if (acc.kind === 'cash') return acc.owner === 'personal' ? 'Tiền mặt cá nhân' : 'Tiền mặt';
+  const tail = (acc.number || '').replace(/\s/g, '').slice(-4);
+  return `${bankShort(acc.bank) || 'Ngân hàng'}${tail ? ` •${tail}` : ''}`;
+}
+
+/** ID tài khoản tiền của một khoản: theo ledgerAccountId; không có thì 1111 → Tiền mặt, còn lại '' (chưa gán). */
+export function accountIdOf(rec: { ledgerAccountId?: string; cashAccount?: string }, known: ReadonlySet<string>): string {
+  const id = rec.ledgerAccountId;
+  if (id && (id === CASH_ACCOUNT_ID || known.has(id))) return id;
+  return String(rec.cashAccount || '').startsWith('111') ? CASH_ACCOUNT_ID : '';
+}
+
+/** Tài khoản chọn sẵn: lần dùng trước (nếu còn), không thì TK công ty đầu tiên, không nữa thì Tiền mặt. */
+export function defaultAccountId(book: Pick<Book, 'cashAccounts'>, last?: string | null): string {
+  const list = cashAccountList(book);
+  if (last && list.some((a) => a.id === last)) return last;
+  return list.find((a) => a.owner === 'company' && a.kind === 'bank')?.id ?? CASH_ACCOUNT_ID;
+}
+
+/** Cảnh báo khi nhập (không chặn): trả hoá đơn lớn từ tài khoản cá nhân. */
+export function cashTxWarnings(input: Pick<CashTxInput, 'flow' | 'kind' | 'amount' | 'date' | 'accountId'>, accounts: readonly CashAccount[]): string[] {
+  const acc = accounts.find((a) => a.id === input.accountId);
+  if (!acc || acc.owner !== 'personal') return [];
+  const limit = rulesFor(Number(String(input.date).slice(0, 4)) || new Date().getFullYear()).cashVatLimit;
+  if (input.flow === 'Chi' && input.kind === 'inv' && input.amount >= limit) return [PERSONAL_PAY_WARNING(limit)];
+  return [];
+}
+
+export interface CashStore extends Pick<AccountingStore, 'append' | 'update' | 'remove'> {
+  rows(t: 'purchases' | 'sales' | 'payments' | 'others' | 'cashAccounts'): Record<string, unknown>[];
+  transaction<T>(action: string, detail: string, fn: () => T | Promise<T>): Promise<T>;
+}
+
+/** Kiểm tra + chuẩn hoá tài khoản tiền trước khi lưu. */
+export function normalizeCashAccount(x: Partial<CashAccount>): CashAccount {
+  const owner = x.owner === 'personal' ? 'personal' : 'company';
+  const kind = x.kind === 'cash' ? 'cash' : 'bank';
+  const number = (x.number || '').replace(/[\s.-]/g, '');
+  if (kind === 'bank') {
+    if (!x.bank?.trim()) throw new Error('Chọn ngân hàng.');
+    if (!/^[0-9A-Za-z]{4,25}$/.test(number)) throw new Error('Số tài khoản không hợp lệ (4–25 chữ số).');
+  }
+  const acc: CashAccount = { id: x.id || newId('tk_'), owner, kind };
+  if (x.bank?.trim()) acc.bank = x.bank.trim();
+  if (number) acc.number = number;
+  if (x.holder?.trim()) acc.holder = x.holder.trim();
+  acc.label = x.label?.trim() || cashAccountLabel({ ...acc, label: '' });
+  if (x.openingBalance) acc.openingBalance = Math.round(Number(x.openingBalance) || 0);
+  if (x.openingDate) acc.openingDate = x.openingDate;
+  if (x.archived) acc.archived = true;
+  return acc;
+}
+
+/** Thêm / sửa tài khoản tiền (đồng bộ cho mọi máy). Thêm trùng ngân hàng + số TK thì trả về TK đã có. */
+export async function saveCashAccount(store: CashStore, x: Partial<CashAccount>): Promise<CashAccount> {
+  const acc = normalizeCashAccount(x);
+  const rows = store.rows('cashAccounts');
+  const cur = rows.find((r) => r.id === acc.id);
+  if (!cur && acc.number) {
+    const dup = rows.find((r) => !r.archived && String(r.number) === acc.number && String(r.bank ?? '') === String(acc.bank ?? ''));
+    if (dup) return normalizeCashAccount(dup as Partial<CashAccount>);
+  }
+  await store.transaction(cur ? 'Sửa tài khoản tiền' : 'Thêm tài khoản tiền', `${acc.label}${acc.owner === 'personal' ? ' (cá nhân)' : ''}`, async () => {
+    const data = { ...(cur ?? {}), ...acc } as Record<string, unknown>;
+    if (!acc.archived) delete data.archived;
+    if (cur) await store.update('', 'cashAccounts', data);
+    else await store.append('', 'cashAccounts', [data]);
+  });
+  return acc;
+}
+
+/** Gán mọi khoản ngân hàng chưa gán (task6.md 3.5) cho một tài khoản — một commit. */
+export async function assignUnassigned(store: CashStore, book: Book, accountId: string): Promise<number> {
+  const acc = (book.cashAccounts ?? []).find((a) => a.id === accountId);
+  if (!acc) throw new Error('Không tìm thấy tài khoản.');
+  const known = new Set((book.cashAccounts ?? []).map((a) => a.id));
+  const lock = book.company.lockedThrough;
+  let n = 0;
+  await store.transaction('Gán tài khoản tiền', cashAccountLabel(acc), async () => {
+    for (const t of ['payments', 'others'] as const) {
+      for (const r of store.rows(t)) {
+        if (accountIdOf(r as { ledgerAccountId?: string; cashAccount?: string }, known) !== '' || !String(r.cashAccount ?? '').startsWith('112')) continue;
+        if (lock && String(r.date ?? '') <= lock) continue;
+        await store.update('', t, { ...r, ledgerAccountId: acc.id, cashAccount: cashCodeOf(acc) });
+        n++;
+      }
+    }
+  });
+  return n;
+}
+
+export interface CashAccountSummary {
+  /** '' = ngân hàng chưa gán */
+  id: string;
+  account?: CashAccount;
+  label: string;
+  thu: number;
+  chi: number;
+  /** Số dư đầu + thu − chi mọi khoản tới `to` */
+  balance: number;
+  n: number;
+}
+
+/**
+ * Tổng theo tài khoản: thu / chi của các dòng đang xem (`shown`, đã lọc kỳ), số dư tính trên toàn bộ nhật ký (`all`)
+ * tới ngày `to`. Chỉ trả tài khoản còn dùng hoặc có giao dịch; thêm mục "chưa gán" nếu có.
+ */
+export function cashAccountSummary(book: Pick<Book, 'cashAccounts'>, all: CashJournalRow[], shown: CashJournalRow[], to = '99991231'): CashAccountSummary[] {
+  const accounts = cashAccountList(book, { archived: true });
+  const map = new Map<string, CashAccountSummary>();
+  const get = (id: string) => {
+    let s = map.get(id);
+    if (!s) {
+      const account = accounts.find((a) => a.id === id);
+      s = { id, account, label: cashAccountLabel(account), thu: 0, chi: 0, balance: 0, n: 0 };
+      if (account?.openingBalance && (!account.openingDate || account.openingDate <= to)) s.balance = account.openingBalance;
+      map.set(id, s);
+    }
+    return s;
+  };
+  for (const a of accounts) if (!a.archived) get(a.id);
+  for (const r of all) {
+    if (r.open || r.accountId === undefined || r.date > to) continue;
+    get(r.accountId).balance += r.flow === 'Thu' ? r.amount : -r.amount;
+  }
+  for (const r of shown) {
+    if (r.open || r.accountId === undefined) continue;
+    const s = get(r.accountId);
+    s.n++;
+    if (r.flow === 'Thu') s.thu += r.amount;
+    else s.chi += r.amount;
+  }
+  const order = (s: CashAccountSummary) => (s.id === '' ? 1e6 : accounts.findIndex((a) => a.id === s.id));
+  return [...map.values()].sort((a, b) => order(a) - order(b));
+}
+
+// ---------- sửa / xoá khoản thu chi (task6.md §2) ----------
+/** Loại thu chi khác sửa được ở chế độ đơn giản (khớp CASH_KINDS; lương = chi_phi + TK 6422). */
+const EDITABLE_OTHER = new Set(['chi_phi', 'nop_thue', 'tra_no_vay', 'vay', 'lai_tien_gui', 'thu_khac']);
+const THU_KINDS = new Set<CashKind>(['vay', 'lai_tien_gui', 'thu_khac']);
+type CashTable = 'purchases' | 'sales' | 'payments' | 'others';
+type Rec = Record<string, unknown>;
+
+/** Trường do form thu chi quản lý; trường khác của bản ghi cũ (do chế độ đầy đủ / bản app mới hơn ghi) được giữ nguyên khi sửa. */
+const MANAGED = new Set([
+  'id', 'date', 'type', 'amount', 'memo', 'cashAccount', 'party', 'account', 'citNonDeductible', 'docUrl', 'ledgerAccountId',
+  'invoiceId', 'series', 'number', 'partyTaxCode', 'partyName', 'net', 'vat', 'total', 'rate', 'category', 'expenseType', 'deductible',
+  'status', 'note', 'pdfUrl', 'direction', 'lines',
+]);
+
+export interface CashTxCurrent {
+  input: CashTxInput;
+  records: { t: CashTable; data: Rec }[];
+}
+
+const str = (x: unknown) => (x === undefined || x === null ? '' : String(x));
+const opt = (x: unknown) => (x === undefined || x === null || x === '' ? undefined : String(x));
+
+/** Đọc lại khoản thu / chi từ bản ghi gốc (để điền form sửa). null = không sửa được ở chế độ đơn giản. */
+export function cashTxCurrent(store: Pick<CashStore, 'rows'>, base: string): CashTxCurrent | null {
+  const find = (t: CashTable, id: string) => store.rows(t).find((r) => str(r.id) === id);
+  const o = find('others', `tck_${base}`);
+  if (o) {
+    const type = str(o.type);
+    if (!EDITABLE_OTHER.has(type)) return null;
+    const kind = (type === 'chi_phi' && str(o.account) === '6422' ? 'luong' : type) as CashKind;
+    const input: CashTxInput = {
+      id: base,
+      flow: THU_KINDS.has(kind) ? 'Thu' : 'Chi',
+      kind,
+      date: str(o.date),
+      amount: Number(o.amount) || 0,
+      memo: str(o.memo),
+      party: opt(o.party),
+      cashAccount: str(o.cashAccount),
+      accountId: opt(o.ledgerAccountId) ?? (str(o.cashAccount).startsWith('111') ? CASH_ACCOUNT_ID : undefined),
+      docUrl: opt(o.docUrl),
+    };
+    return { input, records: [{ t: 'others', data: o }] };
+  }
+  for (const [t, pre, flow] of [['purchases', 'hdv_', 'Chi'], ['sales', 'hdr_', 'Thu']] as const) {
+    const inv = find(t, `${pre}${base}`);
+    if (!inv) continue;
+    if (Array.isArray(inv.lines) && inv.lines.length) return null;
+    const pays = store.rows('payments').filter((p) => str(p.invoiceId) === str(inv.id));
+    if (pays.length !== 1 || str(pays[0].id) !== `pt_${base}`) return null;
+    const p = pays[0];
+    const input: CashTxInput = {
+      id: base,
+      flow,
+      kind: 'inv',
+      date: str(p.date) || str(inv.date),
+      amount: Number(p.amount) || 0,
+      memo: str(inv.note),
+      party: opt(inv.partyName),
+      cashAccount: str(p.cashAccount),
+      accountId: opt(p.ledgerAccountId) ?? (str(p.cashAccount).startsWith('111') ? CASH_ACCOUNT_ID : undefined),
+      vatRate: opt(inv.rate),
+      docUrl: opt(inv.pdfUrl),
+      category: opt(inv.category) as CashTxInput['category'],
+      expenseType: opt(inv.expenseType),
+    };
+    return { input, records: [{ t, data: inv }, { t: 'payments', data: p }] };
+  }
+  return null;
+}
+
+function assertOpen(company: Pick<CompanySettings, 'lockedThrough'>, ...dates: string[]): void {
+  const lock = company.lockedThrough;
+  if (lock && dates.some((d) => d && d <= lock)) throw new Error(`Sổ đã khoá tới ${formatYmd(lock)} — không sửa / xoá được khoản trong kỳ đã khoá.`);
+}
+
+function recordsOf(r: CashTxRecords): { t: CashTable; data: Rec }[] {
+  return [
+    ...r.purchases.map((data) => ({ t: 'purchases' as const, data })),
+    ...r.sales.map((data) => ({ t: 'sales' as const, data })),
+    ...r.payments.map((data) => ({ t: 'payments' as const, data })),
+    ...r.others.map((data) => ({ t: 'others' as const, data: data as unknown as Rec })),
+  ];
+}
+
+/**
+ * Sửa khoản thu / chi (số tiền, ngày, nội dung, đối tác, tài khoản, thuế suất, cả loại). Ghi trong MỘT commit: hoá đơn
+ * và thanh toán cùng HLC → máy nào sửa sau thắng trọn khoản, không lệch (task6.md 1.2-D). Đọc từ bản ghi gốc và giữ
+ * trường lạ (1.2-C).
+ */
+export async function editCashTx(
+  store: CashStore,
+  company: CompanySettings,
+  base: string,
+  patch: Partial<CashTxInput>,
+  accounts: readonly CashAccount[] = [],
+): Promise<CashTxRecords> {
+  const cur = cashTxCurrent(store, base);
+  if (!cur) throw new Error('Khoản này không sửa được ở đây — sửa ở chế độ kế toán đầy đủ.');
+  const next: CashTxInput = { ...cur.input, ...patch, id: base };
+  if (next.flow !== cur.input.flow || next.kind !== cur.input.kind) {
+    if (patch.category === undefined) delete next.category;
+    if (patch.expenseType === undefined) delete next.expenseType;
+    if (patch.vatRate === undefined && cur.input.kind !== 'inv') delete next.vatRate;
+  }
+  if (patch.accountId === undefined && !next.accountId) next.cashAccount = cur.input.cashAccount; // khoản cũ chưa gán: giữ 1121
+  assertOpen(company, cur.input.date, next.date);
+  const r = cashTxRecords(company, next, accounts);
+  const fresh = recordsOf(r);
+  const same = (a: { t: string; data: Rec }, b: { t: string; data: Rec }) => a.t === b.t && str(a.data.id) === str(b.data.id);
+  const changes: string[] = [];
+  if (cur.input.amount !== next.amount) changes.push(`${formatVnd(cur.input.amount)} → ${formatVnd(next.amount)}`);
+  if (cur.input.date !== next.date) changes.push(`ngày ${formatYmd(cur.input.date)} → ${formatYmd(next.date)}`);
+  if ((cur.input.accountId ?? '') !== (next.accountId ?? '')) changes.push('đổi tài khoản');
+  if (cur.input.flow !== next.flow || cur.input.kind !== next.kind) changes.push('đổi loại');
+  await store.transaction('Sửa khoản thu/chi', `${next.memo.trim()}${changes.length ? `: ${changes.join(', ')}` : ''}`, async () => {
+    for (const old of cur.records) if (!fresh.some((n) => same(n, old))) await store.remove('', old.t, (v) => str(v.id) === str(old.data.id));
+    for (const n of fresh) {
+      const old = cur.records.find((o) => same(o, n));
+      if (!old) {
+        await store.append('', n.t, [n.data]);
+        continue;
+      }
+      const extra: Rec = {};
+      for (const [k, v] of Object.entries(old.data)) if (!MANAGED.has(k)) extra[k] = v;
+      if (Array.isArray(old.data.lines)) extra.lines = old.data.lines;
+      await store.update('', n.t, { ...extra, ...n.data });
+    }
+  });
+  return r;
+}
+
+/** Xoá khoản thu / chi (hoá đơn + thanh toán, hoặc thu chi khác) — một commit. */
+export async function deleteCashTx(store: CashStore, company: CompanySettings, base: string): Promise<void> {
+  const cur = cashTxCurrent(store, base);
+  if (!cur) throw new Error('Khoản này không xoá được ở đây — xoá ở chế độ kế toán đầy đủ.');
+  assertOpen(company, cur.input.date);
+  await store.transaction('Xoá khoản thu/chi', `${cur.input.memo}: ${formatVnd(cur.input.amount)}`, async () => {
+    for (const old of cur.records) await store.remove('', old.t, (v) => str(v.id) === str(old.data.id));
+  });
 }
 
 export function cashTotals(rows: CashJournalRow[]): { thu: number; chi: number } {

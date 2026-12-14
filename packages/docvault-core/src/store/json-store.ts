@@ -129,6 +129,7 @@ const TABLE_LABEL: Record<string, string> = {
   opening: 'số dư đầu kỳ',
   manualEntries: 'bút toán tay',
   reports: 'bản chốt báo cáo',
+  cashAccounts: 'tài khoản tiền',
 };
 
 /** Trường ngày của bản ghi (cảnh báo ghi vào kỳ đã khoá). */
@@ -892,7 +893,14 @@ export class JsonStore {
     if (!this.meta.cursor && !Object.keys(this.meta.covers).length) {
       // máy mới / lần đầu: lấy snapshot mới nhất trước
       const snap = await log.latestSnapshot();
-      if (snap) fresh += await this.loadSnapshot(snap.snapshot);
+      if (snap) {
+        fresh += await this.loadSnapshot(snap.snapshot);
+        // Bắt đầu từ mốc của snapshot: không liệt kê lại mọi commit từ ngày lập sổ (task6.md 1.2-A).
+        if (snap.snapshot.cursor) {
+          this.meta.cursor = snap.snapshot.cursor;
+          await this.persist.write({ meta: { cursor: this.meta.cursor } });
+        }
+      }
     }
     const since = this.meta.cursor ? new Date(Date.parse(this.meta.cursor) - CURSOR_SKEW_MS).toISOString() : '';
     const files = await log.listCommits(since);
@@ -967,12 +975,14 @@ export class JsonStore {
     const r = mergeRecords(this.state, s.records, s.truncatedAt);
     this.clock.observe(s.hlc);
     for (const [d, n] of Object.entries(s.covers ?? {})) this.meta.covers[d] = Math.max(this.meta.covers[d] ?? 0, n);
+    const seen = (Array.isArray(s.seen) ? s.seen : []).filter((k) => !this.applied.has(k));
+    for (const k of seen) this.applied.add(k);
     this.meta.hlc = this.clock.last;
     this.meta.truncatedAt = this.state.truncatedAt;
     const have = new Set(this.logRows.map((l) => `${l.at}|${l.action}|${l.detail}`));
     const log = (s.log ?? []).filter((l) => !have.has(`${l.at}|${l.action}|${l.detail}`));
     this.logRows.push(...log);
-    await this.persist.write({ meta: { covers: this.meta.covers, hlc: this.meta.hlc, truncatedAt: this.meta.truncatedAt }, put: r.changed, drop: r.dropped, log });
+    await this.persist.write({ meta: { covers: this.meta.covers, hlc: this.meta.hlc, truncatedAt: this.meta.truncatedAt }, put: r.changed, drop: r.dropped, applied: seen, log });
     this.bookCache = null;
     return r.changed.length ? 1 : 0;
   }
@@ -987,6 +997,16 @@ export class JsonStore {
       if (n) out[d] = n;
     }
     return out;
+  }
+
+  /** Commit đã áp dụng nằm sau chỗ hổng của `covers` (ghi vào snapshot để máy mới khỏi tải lại). */
+  private seenBeyond(covers: Record<string, number>): string[] | undefined {
+    const out: string[] = [];
+    for (const k of this.applied) {
+      const i = k.lastIndexOf(':');
+      if (Number(k.slice(i + 1)) > (covers[k.slice(0, i)] ?? 0)) out.push(k);
+    }
+    return out.length ? out : undefined;
   }
 
   /** Số commit chưa có trong snapshot nào. */
@@ -1017,11 +1037,14 @@ export class JsonStore {
       device: this.meta.device,
       at: new Date(this.wall()).toISOString(),
       covers,
+      cursor: this.meta.cursor || undefined,
+      seen: this.seenBeyond(covers),
       truncatedAt: this.state.truncatedAt,
       records: [...this.state.records.values()],
       log: this.logRows.slice(-500),
     };
     await log.putSnapshot(s);
+    await log.pruneSnapshots(this.meta.device).catch(() => undefined);
     this.meta.covers = covers;
     this.meta.lastSnapshotAt = s.at;
     this.meta.hlc = this.clock.last;

@@ -1,0 +1,148 @@
+// task6.md trên web (chế độ đơn giản, sổ dùng thử trong trình duyệt): thêm tài khoản ngân hàng cá nhân ngay trong form
+// ＋ Chi, ghi khoản chi vào tài khoản đó (định khoản 3388, cảnh báo), sửa số tiền, lọc theo tài khoản, xoá.
+// Chạy: node test/acc-task6.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer';
+
+const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const PORT = 3991;
+const BASE = `http://localhost:${PORT}`;
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.map': 'application/json' };
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, BASE);
+  if (url.pathname === '/js/config.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript' });
+    res.end(`window.HDO_CONFIG = { mode: 'lite', googleClientId: 'test-client' };`);
+    return;
+  }
+  const file = path.join(PUB, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
+  if (!file.startsWith(PUB) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(PORT, r));
+
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1400, height: 950 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  if (process.env.DEBUG) page.on('console', (m) => console.log('[page]', m.type(), m.text()));
+  page.on('dialog', (d) => d.accept());
+  const waitText = (text, sel = '#view', timeout = 15000) =>
+    page.waitForFunction((t, s) => [...document.querySelectorAll(s)].some((el) => el.innerText.includes(t)), { timeout }, text, sel).catch(async (err) => {
+      const toasts = await page.$$eval('.toast', (els) => els.map((e) => e.textContent).join(' | '));
+      const modalText = await page.$$eval('.modal', (els) => els.map((e) => e.innerText.slice(-400)).join(' | '));
+      throw new Error(`Không thấy "${text}" trong ${sel} (${err.message}). Toast: ${toasts}. Modal: ${modalText}`);
+    });
+  const setVal = (sel, value) =>
+    page.$eval(sel, (el, v) => {
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  const clickText = (sel, text) =>
+    page.evaluate((s, t) => {
+      const el = [...document.querySelectorAll(s)].find((x) => x.innerText.includes(t));
+      if (!el) throw new Error(`không có ${s} "${t}"`);
+      el.click();
+    }, sel, text);
+  const book = () =>
+    page.evaluate(() => {
+      const b = ACC.book.store.bookSync();
+      return { payments: b.payments, invoices: b.invoices.map((i) => ({ id: i.id, total: i.total, vat: i.vat })), accounts: b.cashAccounts || [] };
+    });
+
+  await page.goto(`${BASE}/?embed=acc#/acc`);
+  await waitText('Tổng', '[data-el=accts]', 20000);
+  await waitText('Tiền mặt', '[data-el=accts]');
+
+  // ---------- ＋ Chi → xoá dữ liệu mẫu → thêm TK cá nhân ngay trong form ----------
+  await page.click('[data-act=chi]');
+  await clickText('.modal button', 'Xoá rồi nhập');
+  await waitText('Thêm khoản chi', '.modal');
+  await page.click('.modal [data-act=add-acct]');
+  await waitText('Thêm tài khoản tiền', '.modal');
+  await page.click('.modal [data-owner=personal]');
+  await setVal('.modal [data-el=acct] [name=bank]', 'Techcombank');
+  await setVal('.modal [data-el=acct] [name=number]', '1903 7788');
+  await page.click('.modal [data-el=acct] button[type=submit]');
+  await waitText('Techcombank •7788 · Cá nhân', '.modal [data-el=accts]');
+  let b = await book();
+  assert.equal(b.accounts.length, 1);
+  assert.deepEqual({ owner: b.accounts[0].owner, bank: b.accounts[0].bank, number: b.accounts[0].number }, { owner: 'personal', bank: 'TCB', number: '19037788' });
+  const sel = await page.$eval('.modal [data-el=accts] .acc-acct.sel', (e) => e.innerText);
+  assert.match(sel, /Techcombank/, 'tài khoản vừa thêm được chọn luôn');
+
+  await setVal('.modal [data-el=tx] [name=amount]', '6.000.000');
+  await setVal('.modal [data-el=tx] [name=memo]', 'Mua máy in');
+  await waitText('tài khoản cá nhân', '.modal [data-el=warn]');
+  await page.click('.modal [data-el=tx] button[type=submit]');
+  await waitText('Đã ghi khoản chi', '.toast');
+  await waitText('Mua máy in', '[data-el=list]');
+  b = await book();
+  assert.equal(b.payments.length, 1);
+  assert.equal(b.payments[0].cashAccount, '3388');
+  assert.equal(b.payments[0].ledgerAccountId, b.accounts[0].id);
+  assert.equal(await page.evaluate(() => localStorage.getItem('hdo-acc-last-account-Chi')), b.accounts[0].id, 'nhớ tài khoản cho lần sau');
+
+  // ---------- lần sau: chọn sẵn tài khoản vừa dùng ----------
+  await page.click('[data-act=chi]');
+  await waitText('Thêm khoản chi', '.modal');
+  assert.match(await page.$eval('.modal [data-el=accts] .acc-acct.sel', (e) => e.innerText), /Techcombank/);
+  await page.click('.modal .x');
+
+  // ---------- sửa số tiền: bấm vào dòng ----------
+  await page.click('[data-el=list] tr[data-edit]');
+  await waitText('Sửa khoản chi', '.modal');
+  assert.equal(await page.$eval('.modal [name=amount]', (e) => e.value), '6.000.000');
+  await setVal('.modal [data-el=tx] [name=amount]', '5.500.000');
+  await page.click('.modal [data-el=tx] button[type=submit]');
+  await waitText('Đã lưu thay đổi', '.toast');
+  await waitText('5.500.000', '[data-el=list]');
+  b = await book();
+  assert.equal(b.payments[0].amount, 5_500_000);
+  assert.equal(b.invoices[0].total, 5_500_000);
+  assert.equal(b.payments[0].ledgerAccountId, b.accounts[0].id, 'sửa số tiền giữ tài khoản');
+
+  // ---------- lọc theo tài khoản + số dư ----------
+  await clickText('[data-el=accts] .acc-acct', 'Tiền mặt');
+  await waitText('Chưa có khoản thu chi nào ở tài khoản này', '[data-el=list]');
+  await clickText('[data-el=accts] .acc-acct', 'Techcombank');
+  await waitText('Mua máy in', '[data-el=list]');
+  await waitText('-5.500.000', '[data-el=sum]');
+  await waitText('Số dư Techcombank', '[data-el=stats]');
+
+  if (process.env.SHOT) {
+    await page.click('[data-act=chi]');
+    await waitText('Thêm khoản chi', '.modal');
+    await page.screenshot({ path: `${process.env.SHOT}/web-modal.png` });
+    await page.click('.modal .x');
+    await page.screenshot({ path: `${process.env.SHOT}/web-list.png`, fullPage: true });
+  }
+
+  // ---------- xoá ----------
+  await page.click('[data-el=list] tr[data-edit]');
+  await waitText('Sửa khoản chi', '.modal');
+  await page.click('.modal [data-act=del]');
+  await waitText('Đã xoá khoản thu chi', '.toast');
+  b = await book();
+  assert.equal(b.payments.length, 0);
+  assert.equal(b.invoices.length, 0);
+
+  assert.deepEqual(errors, []);
+  console.log('acc task6 web: OK');
+} finally {
+  await browser.close();
+  server.close();
+}

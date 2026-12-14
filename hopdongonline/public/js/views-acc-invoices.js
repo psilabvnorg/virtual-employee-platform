@@ -1168,29 +1168,153 @@ async function viewAccOther(root, params, query) {
 // ---------- chế độ đơn giản: ＋ Thu / ＋ Chi ----------
 // Mỗi lựa chọn ghi vào đúng chỗ trong sổ kế toán, để bật chế độ đầy đủ là có ngay bút toán / báo cáo:
 // có hoá đơn → hoá đơn vào / ra + thanh toán ngay; còn lại → Thu chi khác. Logic ở engine (cashbook.ts), dùng chung với app điện thoại.
-function accSimpleTxModal(a, flow) {
+// ---------- tài khoản tiền (task6.md §3): chọn / thêm / quản lý — dùng chung cho modal thu chi và trang Nhật ký ----------
+const ACC_LAST_ACCOUNT = (flow) => `hdo-acc-last-account-${flow}`;
+const accAccountsOf = (a) => a.store.bookSync().cashAccounts || [];
+const accAccountName = (acc) => `${DocVault.cashAccountLabel(acc)}${acc && acc.owner === 'personal' ? ' · Cá nhân' : acc && acc.kind === 'bank' ? ' · Công ty' : ''}`;
+
+/** Hàng nút chọn tài khoản: [Tiền mặt] [VCB •3456 · Công ty] [TCB •7788 · Cá nhân] [＋ Thêm]. */
+function accAccountPicker(box, a, { value, onChange, canAdd = true }) {
+  const C = DocVault;
+  let cur = value;
+  const paint = () => {
+    const list = C.cashAccountList({ cashAccounts: accAccountsOf(a) });
+    if (cur && cur !== '' && !list.some((x) => x.id === cur)) cur = C.defaultAccountId({ cashAccounts: accAccountsOf(a) });
+    box.innerHTML = `<div class="acc-accts" role="radiogroup">${list
+      .map((x) => `<button type="button" role="radio" aria-checked="${x.id === cur}" class="acc-acct ${x.id === cur ? 'sel' : ''} ${x.owner === 'personal' ? 'personal' : ''}" data-id="${esc(x.id)}">${x.kind === 'cash' ? '💵' : x.owner === 'personal' ? '👤' : '🏦'} ${esc(accAccountName(x))}</button>`)
+      .join('')}${cur === '' ? `<button type="button" role="radio" aria-checked="true" class="acc-acct sel unassigned" data-id="">Ngân hàng (chưa gán)</button>` : ''}${canAdd ? '<button type="button" class="acc-acct add" data-act="add-acct">＋ Thêm tài khoản</button>' : ''}</div>`;
+    $$('[data-id]', box).forEach((b) => (b.onclick = () => {
+      cur = b.dataset.id;
+      paint();
+      onChange && onChange(cur);
+    }));
+    const add = $('[data-act=add-acct]', box);
+    if (add) add.onclick = () => accAccountModal(a, null, (acc) => {
+      cur = acc.id;
+      paint();
+      onChange && onChange(cur);
+    });
+  };
+  paint();
+  return { get value() { return cur; }, refresh: paint };
+}
+
+/** Thêm / sửa tài khoản tiền. */
+function accAccountModal(a, acc, onSaved) {
+  const C = DocVault;
+  const x = acc || { owner: 'company', kind: 'bank' };
+  const m = modal(acc ? 'Sửa tài khoản tiền' : 'Thêm tài khoản tiền', `<form data-el="acct">
+      <div class="f"><span>Tài khoản của</span><div class="acc-seg" role="radiogroup">
+        <button type="button" role="radio" data-owner="company" class="${x.owner !== 'personal' ? 'sel' : ''}">🏦 Công ty</button>
+        <button type="button" role="radio" data-owner="personal" class="${x.owner === 'personal' ? 'sel' : ''}">👤 Cá nhân (giám đốc / chủ)</button></div></div>
+      <p class="small muted" data-el="owner-note"></p>
+      <label class="f"><span>Ngân hàng *</span><input type="text" name="bank" list="acc-banks" required autocomplete="off" placeholder="gõ để tìm: Vietcombank, Techcombank…" value="${esc(C.bankShort(x.bank) || '')}">
+        <datalist id="acc-banks">${C.BANKS.map((b) => `<option value="${esc(b.short)}">${esc(b.name)}</option>`).join('')}</datalist></label>
+      <div class="row">
+        <label class="f"><span>Số tài khoản *</span><input type="text" name="number" inputmode="numeric" required maxlength="30" value="${esc(x.number || '')}"></label>
+        <label class="f"><span>Chủ tài khoản</span><input type="text" name="holder" maxlength="80" placeholder="không bắt buộc" value="${esc(x.holder || '')}"></label>
+      </div>
+      <div class="row">
+        <label class="f"><span>Tên gợi nhớ</span><input type="text" name="label" maxlength="40" placeholder="tự đặt: Vietcombank •3456" value="${esc(acc ? x.label || '' : '')}"></label>
+        <label class="f"><span>Số dư lúc bắt đầu ghi sổ</span>${accMoneyInput('opening', x.openingBalance || 0, 'placeholder="0"')}</label>
+      </div>
+      <div class="form-foot">${acc ? `<button class="btn" type="button" data-act="archive">${x.archived ? 'Dùng lại tài khoản này' : 'Ẩn tài khoản này'}</button>` : ''}<button class="btn primary" type="submit">Lưu</button></div>
+    </form>`);
+  const form = $('[data-el=acct]', m.el);
+  accBindMoney(form);
+  let owner = x.owner === 'personal' ? 'personal' : 'company';
+  const note = () => ($('[data-el=owner-note]', m.el).textContent = owner === 'personal'
+    ? 'Tiền thu / chi qua tài khoản cá nhân không tính vào tiền của công ty — sổ ghi là khoản công ty nợ chủ (hoặc chủ đang giữ tiền của công ty).'
+    : '');
+  $$('[data-owner]', form).forEach((b) => (b.onclick = () => {
+    owner = b.dataset.owner;
+    $$('[data-owner]', form).forEach((y) => y.classList.toggle('sel', y === b));
+    note();
+  }));
+  note();
+  const bankCode = (v) => {
+    const t = v.trim().toLowerCase();
+    const hit = C.BANKS.find((b) => b.short.toLowerCase() === t || b.code.toLowerCase() === t || b.name.toLowerCase() === t);
+    return hit ? hit.code : v.trim();
+  };
+  const save = (archived) => C.saveCashAccount(a.store, {
+    ...(acc || {}),
+    owner,
+    kind: 'bank',
+    bank: bankCode(form.bank.value),
+    number: form.number.value,
+    holder: form.holder.value,
+    label: form.label.value,
+    openingBalance: accNum(form.opening.value),
+    archived,
+  });
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy($('button[type=submit]', form), async () => {
+      const saved = await save(acc ? !!acc.archived : false);
+      accDirty();
+      toast(`Đã lưu tài khoản ${C.cashAccountLabel(saved)}.`, 'ok');
+      m.close();
+      onSaved && onSaved(saved);
+    });
+  };
+  const arch = $('[data-act=archive]', form);
+  if (arch) arch.onclick = () => busy(arch, async () => {
+    const saved = await save(!x.archived);
+    accDirty();
+    m.close();
+    onSaved && onSaved(saved);
+  });
+}
+
+/** Danh sách tài khoản tiền (sửa tên, ẩn, số dư đầu). */
+function accAccountsManage(a, onDone) {
+  const C = DocVault;
+  const m = modal('Tài khoản tiền', `<p class="small muted">Tiền mặt luôn có sẵn. Tài khoản ẩn vẫn giữ lịch sử thu chi, chỉ không hiện khi chọn.</p><div data-el="list"></div>
+    <div class="form-foot"><button class="btn primary" type="button" data-act="add">＋ Thêm tài khoản</button></div>`);
+  const paint = () => {
+    const list = C.cashAccountList({ cashAccounts: accAccountsOf(a) }, { archived: true }).filter((x) => x.id !== C.CASH_ACCOUNT_ID);
+    $('[data-el=list]', m.el).innerHTML = list.length
+      ? `<table class="t"><tbody>${list.map((x) => `<tr class="${x.archived ? 'muted' : ''}"><td>${x.owner === 'personal' ? '👤' : '🏦'} <b>${esc(C.cashAccountLabel(x))}</b>${x.archived ? ' <span class="badge">đã ẩn</span>' : ''}
+          <div class="small muted">${esc([C.bankShort(x.bank), x.number, x.holder, x.owner === 'personal' ? 'cá nhân' : 'công ty'].filter(Boolean).join(' · '))}</div></td>
+          <td class="right"><button class="btn sm" type="button" data-edit="${esc(x.id)}">Sửa</button></td></tr>`).join('')}</tbody></table>`
+      : '<p class="muted">Chưa có tài khoản ngân hàng nào.</p>';
+    $$('[data-edit]', m.el).forEach((b) => (b.onclick = () => accAccountModal(a, list.find((x) => x.id === b.dataset.edit), () => { paint(); onDone && onDone(); })));
+  };
+  $('[data-act=add]', m.el).onclick = () => accAccountModal(a, null, () => { paint(); onDone && onDone(); });
+  paint();
+}
+
+/**
+ * ＋ Thu / ＋ Chi, và sửa khoản đã có (edit = ID gốc, task6.md §2). Sửa: điền sẵn từ bản ghi gốc, đổi được loại / số
+ * tiền / ngày / nội dung / tài khoản / thuế suất, thay chứng từ, hoặc xoá.
+ */
+function accSimpleTxModal(a, flow, edit = null) {
   const C = DocVault;
   const book = a.book;
-  const dir = flow === 'Chi' ? 'in' : 'out';
+  const cur = edit ? C.cashTxCurrent(a.store, edit) : null;
+  if (edit && !cur) return toast('Khoản này không sửa được ở đây — sửa ở chế độ kế toán đầy đủ.', 'error');
+  const v = cur ? cur.input : null;
+  if (v) flow = v.flow;
   const m = modal(
-    flow === 'Chi' ? 'Thêm khoản chi' : 'Thêm khoản thu',
+    edit ? (flow === 'Chi' ? 'Sửa khoản chi' : 'Sửa khoản thu') : flow === 'Chi' ? 'Thêm khoản chi' : 'Thêm khoản thu',
     `<div class="acc-photo"><div class="acc-photo-grid">
       <section>
+        ${v && v.docUrl ? `<p class="small"><a href="${esc(v.docUrl)}" target="_blank" rel="noopener">📎 Xem chứng từ đã lưu</a> <span class="muted">— chọn ảnh / PDF mới bên dưới để thay</span></p>` : ''}
         <div data-el="pages"></div>
         <div class="acc-photo-view hidden" data-el="view"></div>
       </section>
       <form data-el="tx">
-        <label class="f"><span>Loại *</span><select name="kind">${accOpts(C.CASH_KINDS[flow], 'inv')}</select></label>
+        ${edit ? `<div class="f"><span>Thu hay chi</span><div class="acc-seg" role="radiogroup"><button type="button" data-flow="Thu" class="${flow === 'Thu' ? 'sel' : ''}">Thu</button><button type="button" data-flow="Chi" class="${flow === 'Chi' ? 'sel' : ''}">Chi</button></div></div>` : ''}
+        <label class="f"><span>Loại *</span><select name="kind"></select></label>
         <div class="row">
-          <label class="f"><span>Ngày *</span><input type="date" name="date" required value="${accIso(accToday())}"></label>
-          <label class="f"><span data-el="amtlabel">Số tiền *</span>${accMoneyInput('amount', 0, 'required')}</label>
+          <label class="f"><span>Ngày *</span><input type="date" name="date" required value="${accIso(v ? v.date : accToday())}"></label>
+          <label class="f"><span data-el="amtlabel">Số tiền *</span>${accMoneyInput('amount', v ? v.amount : 0, 'required')}</label>
         </div>
-        <label class="f"><span>Nội dung *</span><input type="text" name="memo" maxlength="200" required placeholder="${flow === 'Chi' ? 'VD: mua văn phòng phẩm' : 'VD: thu tiền dịch vụ tháng 12'}"></label>
-        <div class="row">
-          <label class="f"><span>${flow === 'Chi' ? 'Trả cho' : 'Nhận từ'}</span><input type="text" name="party" maxlength="120" placeholder="không bắt buộc"></label>
-          <label class="f"><span>${flow === 'Chi' ? 'Trả bằng' : 'Nhận bằng'}</span><select name="cash">${accOpts(C.CASH_ACCOUNTS, '1121')}</select></label>
-        </div>
-        <div data-show="inv"><label class="f"><span>Thuế GTGT trong hoá đơn <span class="muted">(mặc định ở Thiết lập)</span></span><select name="vat">${accOpts(C.CASH_VAT_RATES, accDefaultVat(book.company))}</select></label>
+        <div class="f"><span data-el="acct-label"></span><div data-el="accts"></div><p class="small acc-warn" data-el="warn"></p></div>
+        <label class="f"><span>Nội dung *</span><input type="text" name="memo" maxlength="200" required value="${esc(v ? v.memo : '')}" placeholder="${flow === 'Chi' ? 'VD: mua văn phòng phẩm' : 'VD: thu tiền dịch vụ tháng 12'}"></label>
+        <label class="f"><span data-el="party-label"></span><input type="text" name="party" maxlength="120" placeholder="không bắt buộc" value="${esc(v ? v.party || '' : '')}"></label>
+        <div data-show="inv"><label class="f"><span>Thuế GTGT trong hoá đơn <span class="muted">(mặc định ở Thiết lập)</span></span><select name="vat">${accOpts(C.CASH_VAT_RATES, v && v.vatRate ? v.vatRate : accDefaultVat(book.company))}</select></label>
           <p class="small muted" data-el="split"></p></div>
         <div class="acc-store">
           <div class="small"><b>Lưu hồ sơ</b> <span class="muted">— như “Lưu tài liệu”</span></div>
@@ -1199,7 +1323,7 @@ function accSimpleTxModal(a, flow) {
           <div data-el="tags"></div>
           <div class="dv-preview"><div class="small muted">Tên file · thư mục</div><code data-el="fname"></code></div>
         </div>
-        <div class="form-foot"><button class="btn primary" type="submit">Lưu</button></div>
+        <div class="form-foot">${edit ? '<button class="btn danger" type="button" data-act="del">Xoá khoản này</button>' : ''}<button class="btn primary" type="submit">${edit ? 'Lưu thay đổi' : 'Lưu'}</button></div>
       </form>
     </div></div>`,
     { wide: true }
@@ -1210,18 +1334,38 @@ function accSimpleTxModal(a, flow) {
   const pk = accPagesView(el('pages'), el('view'), () => {
     if (!form.amount.value || form.amount.value === '0') form.amount.focus();
   });
+  const fillKinds = (sel) => {
+    const kinds = C.CASH_KINDS[flow];
+    form.kind.innerHTML = accOpts(kinds, kinds.some(([k]) => k === sel) ? sel : 'inv');
+  };
+  fillKinds(v ? v.kind : 'inv');
   const isInv = () => form.kind.value === 'inv';
-  const inputOf = () => ({
-    id: C.newId(),
-    flow,
-    kind: form.kind.value,
-    date: accYmd(form.date.value) || accToday(),
-    amount: accNum(form.amount.value),
-    memo: form.memo.value.trim(),
-    party: form.party.value.trim(),
-    cashAccount: form.cash.value,
-    vatRate: form.vat.value,
+  const last = (() => {
+    try {
+      return localStorage.getItem(ACC_LAST_ACCOUNT(flow));
+    } catch {
+      return null;
+    }
+  })();
+  // Khoản cũ chưa gán tài khoản (1121): giữ "chưa gán" cho tới khi người dùng chọn.
+  const picker = accAccountPicker(el('accts'), a, {
+    value: v ? (v.accountId === undefined ? '' : v.accountId) : C.defaultAccountId({ cashAccounts: accAccountsOf(a) }, last),
+    onChange: () => showWarn(),
   });
+  const inputOf = () => {
+    const accountId = picker.value;
+    return {
+      id: edit || C.newId(),
+      flow,
+      kind: form.kind.value,
+      date: accYmd(form.date.value) || accToday(),
+      amount: accNum(form.amount.value),
+      memo: form.memo.value.trim(),
+      party: form.party.value.trim(),
+      ...(accountId ? { accountId } : { cashAccount: v ? v.cashAccount : '1121' }),
+      vatRate: form.vat.value,
+    };
+  };
   const metaOf = (input = inputOf()) => C.cashDocMeta(input, { tag: tags.value, docName: form.docName.value });
   const renderName = () => {
     try {
@@ -1232,38 +1376,65 @@ function accSimpleTxModal(a, flow) {
     }
   };
   const tags = docTagPicker(el('tags'), { category: 'hop_dong_va_hoa_don', connected: !a.ctx.local, onChange: renderName });
+  const showWarn = () => {
+    el('warn').textContent = C.cashTxWarnings(inputOf(), accAccountsOf(a)).join(' ');
+  };
   // Số tiền nhập vào đã gồm VAT: hiện phần tách tiền hàng + thuế ngay dưới.
   const showSplit = () => {
     const amount = accNum(form.amount.value);
     const vat = accVatIn(amount, form.vat.value);
     el('split').textContent = amount && vat ? `= tiền hàng ${accMoney(amount - vat)} ₫ + VAT ${accMoney(vat)} ₫` : '';
+    showWarn();
   };
   const showSub = () => {
     $$('[data-show]', form).forEach((x) => x.classList.toggle('hidden', x.dataset.show !== (isInv() ? 'inv' : 'other')));
     el('amtlabel').textContent = isInv() ? 'Số tiền (đã gồm VAT) *' : 'Số tiền *';
+    el('acct-label').textContent = flow === 'Chi' ? 'Chi từ tài khoản' : 'Nhận vào tài khoản';
+    el('party-label').textContent = flow === 'Chi' ? 'Trả cho' : 'Nhận từ';
     showSplit();
     renderName();
   };
+  $$('[data-flow]', form).forEach((b) => (b.onclick = () => {
+    flow = b.dataset.flow;
+    $$('[data-flow]', form).forEach((y) => y.classList.toggle('sel', y === b));
+    fillKinds(form.kind.value);
+    showSub();
+  }));
   form.kind.addEventListener('change', showSub);
   form.amount.addEventListener('input', showSplit);
   form.vat.addEventListener('change', showSplit);
+  form.date.addEventListener('input', showWarn);
   for (const n of ['date', 'docName', 'memo', 'party']) form[n].addEventListener('input', renderName);
   showSub();
+
+  const del = $('[data-act=del]', form);
+  if (del) del.onclick = () => {
+    if (!confirm(`Xoá khoản “${v.memo}” ${accMoney(v.amount)} ₫? Chứng từ đã lưu trên Drive không bị xoá.`)) return;
+    busy(del, async () => {
+      await C.deleteCashTx(a.store, a.store.bookSync().company, edit);
+      accDirty();
+      toast('Đã xoá khoản thu chi.', 'ok');
+      pk.dispose();
+      m.close();
+      route();
+    });
+  };
 
   form.onsubmit = (e) => {
     e.preventDefault();
     const btn = $('button[type=submit]', form);
     busy(btn, async () => {
       const input = inputOf();
-      if (isInv()) Object.assign(input, accSuggest(book, dir, '', input.party, false)); // phân loại như lần trước với đối tác này
+      const dir = flow === 'Chi' ? 'in' : 'out';
+      if (isInv() && (!v || v.kind !== 'inv' || v.flow !== flow)) Object.assign(input, accSuggest(book, dir, '', input.party, false)); // phân loại như lần trước với đối tác này
       try {
-        C.cashTxRecords(book.company, input); // kiểm tra trước khi tải file
+        C.cashTxRecords(book.company, input, accAccountsOf(a)); // kiểm tra trước khi tải file
       } catch (err) {
         return toast(err.message, 'error');
       }
-      const lm = accLockedMsg(book, input.date);
+      const lm = accLockedMsg(book, input.date) || (v && accLockedMsg(book, v.date));
       if (lm) return toast(lm, 'error');
-      if (!pk.hasContent() && !confirm('Lưu khoản này không kèm ảnh / PDF chứng từ?')) return;
+      if (!edit && !pk.hasContent() && !confirm('Lưu khoản này không kèm ảnh / PDF chứng từ?')) return;
       const label = btn.textContent;
       const amount = input.amount;
       try {
@@ -1275,9 +1446,19 @@ function accSimpleTxModal(a, flow) {
           input.docUrl = await accStoreFile(a, metaOf(input), pdf, 'pdf', { description: `Thu chi · ${flow} — ${input.memo}`, props: { ketoan_tc: input.id } });
         }
         btn.textContent = 'Đang ghi sổ…';
-        await C.appendCashTx(a.ctx.acc, a.sid, book.company, input);
+        if (edit) {
+          const patch = { ...input };
+          delete patch.id;
+          if (!input.docUrl) delete patch.docUrl;
+          await C.editCashTx(a.store, a.store.bookSync().company, edit, patch, accAccountsOf(a));
+        } else await C.appendCashTx(a.ctx.acc, a.sid, book.company, input, 'web', accAccountsOf(a));
+        if (input.accountId) {
+          try {
+            localStorage.setItem(ACC_LAST_ACCOUNT(flow), input.accountId);
+          } catch {}
+        }
         accDirty();
-        toast(`Đã ghi khoản ${flow === 'Chi' ? 'chi' : 'thu'} ${accMoney(amount)} ₫${pdf ? ' và lưu hồ sơ' : ''}.`, 'ok');
+        toast(edit ? `Đã lưu thay đổi (${accMoney(amount)} ₫).` : `Đã ghi khoản ${flow === 'Chi' ? 'chi' : 'thu'} ${accMoney(amount)} ₫${pdf ? ' và lưu hồ sơ' : ''}.`, 'ok');
         pk.dispose();
         m.close();
         route();

@@ -295,6 +295,28 @@ export interface OpeningBalance {
   party?: string;
 }
 
+// ---------- tài khoản tiền (task6.md §3) ----------
+/**
+ * Nơi tiền thật nằm: tiền mặt, tài khoản ngân hàng của công ty, hoặc tài khoản ngân hàng cá nhân (giám đốc / chủ)
+ * dùng thu / chi hộ công ty. Mỗi khoản thu / chi trỏ tới đây qua trường `ledgerAccountId` của Payment / OtherTx.
+ */
+export interface CashAccount {
+  id: string;
+  owner: 'company' | 'personal';
+  kind: 'bank' | 'cash';
+  /** Mã ngắn ngân hàng (banks.ts) hoặc tên tự gõ */
+  bank?: string;
+  number?: string;
+  holder?: string;
+  /** Tên gợi nhớ ("VCB •3456") */
+  label?: string;
+  /** Số dư lúc bắt đầu ghi sổ (để tính số dư theo tài khoản) */
+  openingBalance?: number;
+  openingDate?: string;
+  /** Ẩn khỏi danh sách chọn, vẫn giữ lịch sử */
+  archived?: boolean;
+}
+
 // ---------- cả sổ ----------
 export interface Book {
   company: CompanySettings;
@@ -310,6 +332,8 @@ export interface Book {
   opening: OpeningBalance[];
   /** Bút toán kế toán nhập / sửa tay (tu_sinh = FALSE ở tab But_toan) */
   manualEntries: JournalEntry[];
+  /** Tài khoản tiền do người dùng thêm (không gồm Tiền mặt mặc định) */
+  cashAccounts?: CashAccount[];
 }
 
 export function emptyBook(company: Partial<CompanySettings> = {}): Book {

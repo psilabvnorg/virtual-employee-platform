@@ -6,6 +6,7 @@ import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogl
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
 import { autoCropEnabled, scannerSupported, setAutoCrop } from '../lib/capture';
+import { AccountList } from '../components/AccountPicker';
 import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, truncateAll, useBook } from '../lib/cashbook';
 import { SyncChip } from './CashBook';
 import { DEFAULT_VAT_OPTIONS, defaultVatOf } from 'docvault-core';
@@ -18,7 +19,7 @@ import { clearFolderCache } from '../lib/upload';
 import { type Theme, getTheme, setTheme } from '../lib/theme';
 
 const SHEETS_KEY = 'doc-vault-sheets-enabled';
-const sectionLabel = 'text-xs text-dim uppercase tracking-widest font-mono mb-2';
+const sectionLabel = 'text-xs text-dim uppercase tracking-wider font-semibold mb-2';
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -243,6 +244,11 @@ export default function Settings() {
                 ))}
               </div>
               <p className="text-dim text-xs leading-relaxed">{vatMsg || t('vat_default_hint')}</p>
+            </div>
+            <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
+              <p className="text-fg font-semibold">{t('cash_accounts')}</p>
+              <p className="text-dim text-xs leading-relaxed">{t('cash_accounts_hint')}</p>
+              <AccountList accounts={book?.cashAccounts ?? []} />
             </div>
             <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
               <p className="text-fg font-semibold">{t('sync_title')}</p>

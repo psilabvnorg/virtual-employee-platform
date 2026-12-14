@@ -3,10 +3,13 @@ import { flushSync } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  CASH_ACCOUNTS,
   CASH_KINDS,
   CASH_VAT_RATES,
+  type CashFlow,
   type CashKind,
+  cashTxCurrent,
+  cashTxWarnings,
+  defaultAccountId,
   defaultVatOf,
   formatVnd,
   formatVndInput,
@@ -25,18 +28,24 @@ import { goBack, useBackInterceptor } from '../lib/back';
 import { pickFromGallery, pickPdf, takePages } from '../lib/capture';
 import type { PageItem, PickedPdf } from '../lib/draft';
 import { useLang } from '../lib/labels';
-import { cachedCompany, recentMemos, recordCash } from '../lib/cashbook';
+import { AccountPicker } from '../components/AccountPicker';
+import { cachedCompany, deleteCash, editCash, lastAccount, recentMemos, recordCash, useBook } from '../lib/cashbook';
+import { openExternal } from '../lib/labels';
 import { useTags } from '../lib/tags';
 
 /**
  * ＋ Thu / ＋ Chi (sổ thu chi chung với web): loại, số tiền (đã gồm VAT), nội dung, ngày, người trả / nhận,
- * chuyển khoản / tiền mặt, thuế GTGT (khoản có hoá đơn, mặc định theo Thiết lập trên web), tag + ảnh chứng từ
- * (chụp nhiều trang → PDF, lưu vào kho hồ sơ).
+ * tài khoản tiền (tiền mặt / ngân hàng công ty / cá nhân), thuế GTGT (khoản có hoá đơn, mặc định theo Thiết lập trên
+ * web), tag + ảnh chứng từ (chụp nhiều trang → PDF, lưu vào kho hồ sơ).
+ * /ledger/edit/:base — sửa khoản đã có (task6.md §2): điền sẵn, đổi được cả thu ↔ chi, thay chứng từ, xoá.
  */
 export default function CashTxNew() {
-  const { flow: flowParam } = useParams();
-  const flow = flowParam === 'thu' ? 'Thu' : 'Chi';
+  const { flow: flowParam, base } = useParams();
+  const editing = !!base;
+  const { store, book } = useBook();
+  const [flow, setFlow] = useState<CashFlow>(flowParam === 'thu' ? 'Thu' : 'Chi');
   const isIncome = flow === 'Thu';
+  const accounts = book?.cashAccounts ?? [];
   const navigate = useNavigate();
   const { t } = useTranslation();
   const lang = useLang();
@@ -48,7 +57,12 @@ export default function CashTxNew() {
   const [memo, setMemo] = useState('');
   const [party, setParty] = useState('');
   const [date, setDate] = useState(() => ymdToIso(toYmd(new Date())));
-  const [cash, setCash] = useState('1121');
+  // Tài khoản: lần dùng trước theo thu / chi; '' = khoản cũ chuyển khoản chưa gán
+  const [account, setAccount] = useState<string | null>(null);
+  const [docUrl, setDocUrl] = useState('');
+  const [loaded, setLoaded] = useState(!editing);
+  const [notEditable, setNotEditable] = useState(false);
+  const [askDelete, setAskDelete] = useState(false);
   const [vat, setVat] = useState(defaultVat);
   const [tag, setTag] = useState('');
   const [pages, setPages] = useState<PageItem[]>([]);
@@ -58,11 +72,38 @@ export default function CashTxNew() {
   const [askNoReceipt, setAskNoReceipt] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
 
+  // Sửa: điền sẵn một lần khi sổ đã mở
+  useEffect(() => {
+    if (!editing || loaded || !store) return;
+    const cur = cashTxCurrent(store, base!);
+    if (!cur) {
+      setNotEditable(true);
+      setLoaded(true);
+      return;
+    }
+    const v = cur.input;
+    setFlow(v.flow);
+    setKind(v.kind);
+    setAmount(formatVnd(v.amount));
+    setMemo(v.memo);
+    setParty(v.party ?? '');
+    setDate(ymdToIso(v.date));
+    setAccount(v.accountId ?? '');
+    if (v.vatRate) setVat(v.vatRate);
+    setDocUrl(v.docUrl ?? '');
+    setLoaded(true);
+  }, [editing, loaded, store, base]);
+  // Thêm mới: chọn sẵn tài khoản khi sổ mở xong / khi đổi thu ↔ chi
+  useEffect(() => {
+    if (editing || !book) return;
+    setAccount(defaultAccountId(book, lastAccount(flow)));
+  }, [editing, book, flow]);
+
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
   useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
-  const dirty = !!amount || !!memo.trim() || pages.length > 0 || !!picked;
+  const dirty = !editing ? !!amount || !!memo.trim() || pages.length > 0 || !!picked : pages.length > 0 || !!picked;
   useBackInterceptor(() => {
     setAskDiscard(true);
     return true;
@@ -116,7 +157,7 @@ export default function CashTxNew() {
     if (!parseVnd(amount)) return setError(t('amount_invalid'));
     if (!memo.trim()) return setError(t('reason_required'));
     if (!isValidYmd(date.replace(/-/g, ''))) return setError(t('date_invalid'));
-    if (!pages.length && !picked) return setAskNoReceipt(true);
+    if (!editing && !pages.length && !picked) return setAskNoReceipt(true);
     save();
   }
 
@@ -132,19 +173,22 @@ export default function CashTxNew() {
         );
         setBusy(t('saving_tx'));
       }
-      const status = await recordCash({
+      const entry = {
         flow,
         kind,
         date: date.replace(/-/g, ''),
         amount: parseVnd(amount)!,
         memo,
         party,
-        cashAccount: cash,
+        ...(account ? { accountId: account } : {}),
         vatRate: kind === 'inv' ? vat : undefined,
-        tag,
-        docName: '',
-        pdf: receipt,
-      });
+      };
+      if (editing) {
+        const status = await editCash(base!, entry, receipt ? { tag, docName: '', pdf: receipt } : undefined);
+        navigate('/ledger', { replace: true, state: { flash: t(status === 'synced' ? 'cash_edited' : 'saved_queued') } });
+        return;
+      }
+      const status = await recordCash({ ...entry, ...(account ? {} : { cashAccount: '1111' }), tag, docName: '', pdf: receipt });
       navigate('/ledger', { replace: true, state: { flash: t(status === 'synced' ? 'cash_saved_synced' : 'saved_queued') } });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -152,19 +196,67 @@ export default function CashTxNew() {
     }
   }
 
+  async function remove() {
+    setAskDelete(false);
+    flushSync(() => setBusy(t('saving_tx')));
+    try {
+      await deleteCash(base!);
+      navigate('/ledger', { replace: true, state: { flash: t('cash_deleted') } });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy('');
+    }
+  }
+
   if (busy) return <LoadingOverlay message={busy} />;
+  if (editing && !loaded) return <LoadingOverlay message={t('processing')} />;
+  if (notEditable)
+    return (
+      <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
+        <AppHeader subtitle={t('cash_title')} title={t('cash_edit_out')} />
+        <p className="m-4 text-sm text-fg2 bg-surface rounded-2xl p-4">{t('cash_not_editable')}</p>
+      </div>
+    );
 
   const field = 'w-full min-h-[52px] bg-surface border border-muted rounded-2xl px-4 text-fg text-base focus:outline-none focus:border-accent';
   const chip = (on: boolean) =>
     `min-h-[40px] px-3.5 rounded-full text-sm border ${on ? 'bg-accent text-on-accent border-accent font-semibold' : 'bg-surface text-fg2 border-muted'}`;
   const gross = parseVnd(amount) ?? 0;
   const vatAmt = kind === 'inv' ? vatIncluded(gross, vat) : 0;
+  const warnings = account ? cashTxWarnings({ flow, kind, amount: gross, date: date.replace(/-/g, ''), accountId: account }, accounts) : [];
+  const seg = (on: boolean) => `min-h-[40px] rounded-full text-sm font-semibold transition-colors ${on ? (isIncome ? 'bg-accent text-on-accent' : 'bg-red-600 text-white') + ' shadow-sm' : 'text-dim'}`;
 
   return (
     <form onSubmit={submit} className="min-h-dvh bg-ink flex flex-col pb-tabbar">
-      <AppHeader subtitle={t('cash_title')} title={t(isIncome ? 'cash_new_in' : 'cash_new_out')} onBack={dirty ? () => setAskDiscard(true) : undefined} />
+      <AppHeader
+        subtitle={t('cash_title')}
+        title={t(editing ? (isIncome ? 'cash_edit_in' : 'cash_edit_out') : isIncome ? 'cash_new_in' : 'cash_new_out')}
+        onBack={dirty ? () => setAskDiscard(true) : undefined}
+      />
 
       <div className="flex-1 overflow-y-auto px-4 pt-4 pb-4 space-y-5">
+        {editing && (
+          <div>
+            <span className="block text-sm text-dim mb-1.5">{t('cash_flow')}</span>
+            <div role="radiogroup" className="grid grid-cols-2 gap-1 p-1 rounded-full bg-fg/5 border border-fg/10">
+              {(['Thu', 'Chi'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  role="radio"
+                  aria-checked={flow === f}
+                  onClick={() => {
+                    setFlow(f);
+                    if (!CASH_KINDS[f].some(([k]) => k === kind)) setKind('inv');
+                  }}
+                  className={seg(flow === f)}
+                >
+                  {t(f === 'Thu' ? 'cash_in' : 'cash_out')}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div>
           <span className="block text-sm text-dim mb-1.5">{t('cash_kind')}</span>
           <div className="flex flex-wrap gap-2">
@@ -186,7 +278,7 @@ export default function CashTxNew() {
               onChange={(e) => setAmount(formatVndInput(e.target.value))}
               inputMode="numeric"
               placeholder="0"
-              autoFocus
+              autoFocus={!editing}
             />
             <span className="absolute right-4 top-1/2 -translate-y-1/2 text-dim">đ</span>
           </div>
@@ -230,14 +322,13 @@ export default function CashTxNew() {
         </div>
 
         <div>
-          <span className="block text-sm text-dim mb-1.5">{t(isIncome ? 'cash_received_by' : 'cash_paid_by')}</span>
-          <div className="grid grid-cols-2 gap-2">
-            {CASH_ACCOUNTS.map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={cash === k} onClick={() => setCash(k)} className={`${chip(cash === k)} rounded-2xl`}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <span className="block text-sm text-dim mb-1.5">{t(isIncome ? 'cash_account_in' : 'cash_account_out')}</span>
+          <AccountPicker accounts={accounts} value={account ?? ''} onChange={setAccount} />
+          {warnings.map((w) => (
+            <p key={w} className="text-xs text-amber-500 bg-amber-500/10 rounded-xl px-3 py-2 mt-2">
+              ⚠ {w}
+            </p>
+          ))}
         </div>
 
         <div>
@@ -253,6 +344,14 @@ export default function CashTxNew() {
 
         <div>
           <span className="block text-sm text-dim mb-1.5">{t('receipt')}</span>
+          {editing && docUrl && !picked && !pages.length && (
+            <div className="flex items-center gap-2 mb-2">
+              <button type="button" onClick={() => openExternal(docUrl)} className="min-h-[44px] px-4 rounded-2xl bg-surface border border-muted text-accent text-sm font-semibold">
+                📎 {t('cash_view_receipt')}
+              </button>
+              <span className="text-xs text-dim">{t('cash_replace_receipt')}</span>
+            </div>
+          )}
           {picked ? (
             <div className="bg-surface rounded-2xl p-3 flex items-center gap-3 border border-fg/5">
               <div className="w-10 h-12 rounded-md bg-red-600 text-white font-black flex items-center justify-center text-xs shrink-0">PDF</div>
@@ -298,7 +397,12 @@ export default function CashTxNew() {
         {error && <p className="text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
       </div>
 
-      <div className="px-4 pt-3 pb-4 border-t border-fg/5">
+      <div className="px-4 pt-3 pb-4 border-t border-fg/5 space-y-2">
+        {editing && (
+          <button type="button" onClick={() => setAskDelete(true)} className="w-full min-h-[48px] rounded-2xl text-red-500 font-semibold bg-red-500/10">
+            {t('cash_delete')}
+          </button>
+        )}
         <button
           type="submit"
           className={`w-full min-h-[56px] font-bold rounded-2xl text-base active:opacity-80 ${isIncome ? 'bg-accent text-on-accent' : 'bg-red-600 text-white'}`}
@@ -307,6 +411,15 @@ export default function CashTxNew() {
         </button>
       </div>
 
+      <ConfirmDialog
+        open={askDelete}
+        title={t('cash_delete_title')}
+        message={t('cash_delete_desc')}
+        confirmLabel={t('cash_delete')}
+        danger
+        onConfirm={remove}
+        onCancel={() => setAskDelete(false)}
+      />
       <ConfirmDialog
         open={askNoReceipt}
         title={t('no_receipt_title')}

@@ -3,7 +3,7 @@ import { type BuildResult, type Issue, invoiceKey } from './build.ts';
 import { inventoryCosting } from './inventory.ts';
 import { entryProblem } from './journal.ts';
 import { formatYmd, monthEnd, prevDay } from './period.ts';
-import { TAB, invoiceLabel } from './posting.ts';
+import { PERSONAL_CASH_CODE, TAB, invoiceLabel } from './posting.ts';
 import { applyTemplate } from './reports/statements.ts';
 import { rulesFor } from './rules.ts';
 import { depreciationSchedule } from './schedule.ts';
@@ -70,12 +70,19 @@ export function invariants(book: Book, build: BuildResult, from: string, to: str
   return out;
 }
 
+/** Trả hoá đơn từ ngưỡng trở lên bằng TK ngân hàng cá nhân (task6.md 3.3). */
+export const PERSONAL_PAY_WARNING = (limit: number) =>
+  `Hoá đơn từ ${limit.toLocaleString('vi-VN')} đ trở lên trả từ tài khoản cá nhân: có thể không được khấu trừ thuế GTGT và không được tính vào chi phí được trừ — nên trả từ tài khoản công ty.`;
+
 /** Cảnh báo theo quy định thuế lúc nhập hoá đơn (để kế toán quyết định, không chặn). */
 export function invoiceWarnings(book: Book, inv: Invoice): string[] {
   const w: string[] = [];
   const c = book.company;
   if (inv.direction === 'in' && inv.deductible && cashLimitHit(book, inv)) {
     w.push(`Hoá đơn từ ${rulesFor(Number(inv.date.slice(0, 4))).cashVatLimit.toLocaleString('vi-VN')} đ trở lên trả bằng tiền mặt: thuế GTGT không được khấu trừ.`);
+  }
+  if (inv.direction === 'in' && inv.total >= rulesFor(Number(inv.date.slice(0, 4))).cashVatLimit && book.payments.some((p) => p.invoiceId === inv.id && p.cashAccount === PERSONAL_CASH_CODE)) {
+    w.push(PERSONAL_PAY_WARNING(rulesFor(Number(inv.date.slice(0, 4))).cashVatLimit));
   }
   if (inv.ownTaxCode && c.taxCode && inv.ownTaxCode.replace(/\D/g, '') !== c.taxCode.replace(/\D/g, '')) {
     w.push(`MST ${inv.direction === 'in' ? 'người mua' : 'người bán'} trên hoá đơn (${inv.ownTaxCode}) khác MST công ty (${c.taxCode}).`);
