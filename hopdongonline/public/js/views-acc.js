@@ -975,12 +975,11 @@ async function viewAccSimpleLog(root, query = {}) {
     const one = f.acct === 'all' ? null : sums.find((x) => x.id === f.acct);
     const company = sums.filter((x) => !x.account || x.account.owner !== 'personal');
     const personal = sums.filter((x) => x.account && x.account.owner === 'personal');
-    const bal = (list) => list.reduce((s, x) => s + x.balance, 0);
     $('[data-el=stats]', a.body).innerHTML = `${stat('t-ok', 'inbox', `${accMoney(thu)} ₫`, 'Tổng thu')}${stat('t-seal', 'send', `${accMoney(chi)} ₫`, 'Tổng chi')}
       ${stat(thu - chi >= 0 ? 't-violet' : 't-seal', 'coins', `${accMoney(thu - chi)} ₫`, 'Chênh lệch thu − chi')}${
         one
           ? stat('', 'coins', `${accMoney(one.balance)} ₫`, `Số dư ${esc(one.label)}${per ? ` tới ${accD(per.to)}` : ''}`)
-          : stat('', 'coins', `${accMoney(bal(company))} ₫`, 'Tiền của công ty (tiền mặt + ngân hàng)')
+          : stat('', 'coins', `${accMoney(a.build.index.balance(['111', '112'], per ? per.to : accToday()))} ₫`, 'Tiền của công ty (tiền mặt + ngân hàng)') // gồm cả số dư đầu kỳ của sổ
       }`;
     // Bảng nhỏ "Số dư theo tài khoản" (bấm để lọc)
     $('[data-el=sum]', a.body).innerHTML = `<table class="t acc-t"><thead><tr><th>Tài khoản</th><th class="right">Thu</th><th class="right">Chi</th><th class="right">Số dư${per ? ` tới ${accD(per.to)}` : ''}</th></tr></thead><tbody>

@@ -206,3 +206,21 @@ test('máy mới mở từ snapshot: không liệt kê lại commit cũ (1.2-A);
   assert.ok(sinceArgs[0], 'máy mới liệt kê commit từ mốc của snapshot, không từ đầu');
   assert.deepEqual(b.store.bookSync(), a.store.bookSync());
 });
+
+test('sửa tài khoản: xoá được số dư đầu / chủ TK (không giữ giá trị cũ); đổi loại khoản mẫu vẫn là mẫu', async () => {
+  const s = await localStore();
+  const a = await saveCashAccount(s, { owner: 'company', kind: 'bank', bank: 'ACB', number: '12345678', holder: 'X', openingBalance: 1_000_000 });
+  const b2 = await saveCashAccount(s, { ...a, holder: '', openingBalance: 0 });
+  assert.equal(b2.id, a.id);
+  const saved = accounts(s).find((x) => x.id === a.id)!;
+  assert.equal(saved.holder, undefined);
+  assert.equal(saved.openingBalance, undefined);
+
+  await appendCashTx(s, '', company(s), { id: 'dm', flow: 'Chi', kind: 'inv', date: '20261205', amount: 100_000, memo: 'Mẫu', cashAccount: '1111' });
+  for (const t of ['purchases', 'payments'] as const) {
+    const r = s.rows(t).find((x) => String(x.id).endsWith('_dm'))!;
+    await s.update('', t, { ...r, demo: true });
+  }
+  await editCashTx(s, company(s), 'dm', { kind: 'chi_phi' });
+  assert.equal(s.rows('others').find((x) => x.id === 'tck_dm')!.demo, true);
+});

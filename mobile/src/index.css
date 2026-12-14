@@ -108,7 +108,7 @@ body {
 @media (prefers-reduced-motion: reduce) { .hero-float, .hero-float-slow, .hero-twinkle { animation: none; } }
 
 /* Phản hồi chạm: mọi thứ bấm được (nút, link, ô chọn...) nháy nhẹ khi chạm — main.tsx gắn class .tap-blink
-   lúc pointerdown, tự gỡ khi animation xong. Dùng animation thay :active vì chạm nhanh trên iOS gần như không thấy :active. */
+   lúc click, tự gỡ khi animation xong. Dùng animation thay :active vì chạm nhanh trên iOS gần như không thấy :active. */
 @keyframes tap-blink {
   0% { opacity: 1; transform: scale(1); }
   30% { opacity: .5; transform: scale(.96); }

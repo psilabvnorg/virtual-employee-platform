@@ -33,8 +33,9 @@ if (Capacitor.getPlatform() === 'ios') {
 
 // Phản hồi chạm: phần tử bấm được nháy nhẹ (.tap-blink trong index.css) để người dùng biết nó bấm được.
 const TAPPABLE = 'button, a[href], [role="button"], [role="tab"], [role="switch"], label, select, input[type="checkbox"], input[type="radio"], summary';
+// Dùng 'click' (không dùng pointerdown): click chỉ có khi thật sự chạm-nhả, nên kéo cuộn danh sách không làm các dòng nháy.
 document.addEventListener(
-  'pointerdown',
+  'click',
   (e) => {
     const target = e.target as HTMLElement | null;
     // Chạm vào ô nhập chữ (kể cả nằm trong <label>) thì không nháy.

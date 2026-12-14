@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  CASH_ACCOUNT_ID,
   CASH_KINDS,
   CASH_VAT_RATES,
   type CashFlow,
@@ -42,7 +43,7 @@ import { useTags } from '../lib/tags';
 export default function CashTxNew() {
   const { flow: flowParam, base } = useParams();
   const editing = !!base;
-  const { store, book } = useBook();
+  const { store, book, error: bookError } = useBook();
   const [flow, setFlow] = useState<CashFlow>(flowParam === 'thu' ? 'Thu' : 'Chi');
   const isIncome = flow === 'Thu';
   const accounts = book?.cashAccounts ?? [];
@@ -93,11 +94,17 @@ export default function CashTxNew() {
     setDocUrl(v.docUrl ?? '');
     setLoaded(true);
   }, [editing, loaded, store, base]);
-  // Thêm mới: chọn sẵn tài khoản khi sổ mở xong / khi đổi thu ↔ chi
+  // Thêm mới: chọn sẵn tài khoản dùng lần trước khi sổ mở xong. Chỉ một lần, và không bao giờ sau khi người dùng đã
+  // chọn — sổ đổi (đồng bộ, vừa thêm tài khoản) thì `book` đổi theo, không được ghi đè lựa chọn.
+  const picked_ = useRef(false);
   useEffect(() => {
-    if (editing || !book) return;
+    if (editing || !book || picked_.current) return;
     setAccount(defaultAccountId(book, lastAccount(flow)));
   }, [editing, book, flow]);
+  const pickAccount = (id: string) => {
+    picked_.current = true;
+    setAccount(id);
+  };
 
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
@@ -209,7 +216,14 @@ export default function CashTxNew() {
   }
 
   if (busy) return <LoadingOverlay message={busy} />;
-  if (editing && !loaded) return <LoadingOverlay message={t('processing')} />;
+  if (editing && !loaded && !bookError) return <LoadingOverlay message={t('processing')} />;
+  if (editing && !loaded && bookError)
+    return (
+      <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
+        <AppHeader subtitle={t('cash_title')} title={t('cash_edit_out')} />
+        <p className="m-4 text-sm text-red-400 bg-red-500/10 rounded-2xl p-4 break-words">{bookError === 'offline' ? t('cash_offline_first') : bookError}</p>
+      </div>
+    );
   if (notEditable)
     return (
       <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
@@ -323,7 +337,8 @@ export default function CashTxNew() {
 
         <div>
           <span className="block text-sm text-dim mb-1.5">{t(isIncome ? 'cash_account_in' : 'cash_account_out')}</span>
-          <AccountPicker accounts={accounts} value={account ?? ''} onChange={setAccount} />
+          {/* Sổ chưa mở xong (account = null): hiện Tiền mặt — đúng với giá trị sẽ ghi nếu lưu ngay */}
+          <AccountPicker accounts={accounts} value={account ?? CASH_ACCOUNT_ID} onChange={pickAccount} />
           {warnings.map((w) => (
             <p key={w} className="text-xs text-amber-500 bg-amber-500/10 rounded-xl px-3 py-2 mt-2">
               ⚠ {w}

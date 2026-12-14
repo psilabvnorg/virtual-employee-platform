@@ -213,15 +213,17 @@ export function cashJournal(book: Book): CashJournalRow[] {
   for (const p of book.payments) src.set(`${TAB.payments}/${p.id}`, p);
   for (const o of book.others) src.set(`${TAB.others}/${o.id}`, o);
   for (const c of book.contributions) src.set(`${TAB.contributions}/${c.id}`, c);
+  const payById = new Map(book.payments.map((p) => [p.id, p]));
+  const otherById = new Map(book.others.map((o) => [o.id, o]));
   const baseOf = (r: TxLogRow): string | undefined => {
     if (r.sourceTab === TAB.payments && r.sourceId.startsWith('pt_')) {
       const base = r.sourceId.slice(3);
-      const p = book.payments.find((x) => x.id === r.sourceId);
+      const p = payById.get(r.sourceId);
       const inv = p && invById.get(p.invoiceId);
       return inv && (inv.id === `hdv_${base}` || inv.id === `hdr_${base}`) && !inv.lines.length ? base : undefined;
     }
     if (r.sourceTab === TAB.others && r.sourceId.startsWith('tck_')) {
-      const o = book.others.find((x) => x.id === r.sourceId);
+      const o = otherById.get(r.sourceId);
       return o && EDITABLE_OTHER.has(o.type) ? r.sourceId.slice(4) : undefined;
     }
     return undefined;
@@ -326,7 +328,8 @@ export async function saveCashAccount(store: CashStore, x: Partial<CashAccount>)
   }
   await store.transaction(cur ? 'Sửa tài khoản tiền' : 'Thêm tài khoản tiền', `${acc.label}${acc.owner === 'personal' ? ' (cá nhân)' : ''}`, async () => {
     const data = { ...(cur ?? {}), ...acc } as Record<string, unknown>;
-    if (!acc.archived) delete data.archived;
+    // Trường để trống / về 0 khi sửa thì xoá hẳn (không giữ giá trị cũ)
+    for (const k of ['bank', 'number', 'holder', 'openingBalance', 'openingDate', 'archived'] as const) if (acc[k] === undefined) delete data[k];
     if (cur) await store.update('', 'cashAccounts', data);
     else await store.append('', 'cashAccounts', [data]);
   });
@@ -518,7 +521,8 @@ export async function editCashTx(
     for (const n of fresh) {
       const old = cur.records.find((o) => same(o, n));
       if (!old) {
-        await store.append('', n.t, [n.data]);
+        // đổi loại (vd. có hoá đơn → không hoá đơn): bản ghi mới vẫn là dữ liệu mẫu nếu khoản cũ là mẫu
+        await store.append('', n.t, [cur.records.some((o) => o.data.demo) ? { ...n.data, demo: true } : n.data]);
         continue;
       }
       const extra: Rec = {};
