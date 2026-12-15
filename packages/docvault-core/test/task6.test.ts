@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import {
   appendCashTx,
   assignUnassigned,
+  bookExportName,
+  bookWorkbook,
   buildJournal,
   CASH_ACCOUNT_ID,
   cashAccountList,
@@ -19,6 +21,7 @@ import {
   JsonStore,
   MemoryPersist,
   saveCashAccount,
+  unzip,
 } from '../src/index.ts';
 import { createFakeGoogle } from './fake-sheets.ts';
 
@@ -223,4 +226,31 @@ test('sửa tài khoản: xoá được số dư đầu / chủ TK (không giữ
   }
   await editCashTx(s, company(s), 'dm', { kind: 'chi_phi' });
   assert.equal(s.rows('others').find((x) => x.id === 'tck_dm')!.demo, true);
+});
+
+test('xuất Excel: có ngân hàng, số TK (giữ số 0 đầu), chủ TK; sheet Theo tài khoản; lọc một tài khoản; không lộ ID nội bộ', async () => {
+  const s = await localStore();
+  const vcb = await saveCashAccount(s, { owner: 'company', kind: 'bank', bank: 'VCB', number: '0071000123456', holder: 'CTY T6', openingBalance: 1_000_000 });
+  const tcb = await saveCashAccount(s, { owner: 'personal', kind: 'bank', bank: 'TCB', number: '19037788', holder: 'NGUYEN VAN A' });
+  const add = (id: string, flow: 'Thu' | 'Chi', date: string, amount: number, memo: string, x: object) =>
+    appendCashTx(s, '', company(s), { id, flow, kind: 'inv', date, amount, memo, ...x }, 'web', accounts(s));
+  await add('e0', 'Thu', '20261101', 300_000, 'Tháng trước', { accountId: vcb.id });
+  await add('e1', 'Thu', '20261201', 500_000, 'Khoản VCB', { accountId: vcb.id });
+  await add('e2', 'Chi', '20261202', 200_000, 'Khoản TCB', { accountId: tcb.id });
+  await add('e3', 'Chi', '20261203', 70_000, 'Khoản cũ', { cashAccount: '1121' });
+  const book = s.bookSync();
+  const all = async (o: object) => {
+    const z = await unzip(bookWorkbook(book, { from: '20261201', to: '20261231', scope: 'cash', meta: { company: book.company }, ...o }));
+    return [...z.entries()].filter(([k]) => /sheets\/|sharedStrings/.test(k)).map(([, v]) => new TextDecoder().decode(v)).join('\n');
+  };
+  const x = await all({});
+  for (const t of ['Vietcombank', '0071000123456', 'CTY T6', 'Techcombank', '19037788', 'NGUYEN VAN A', 'Cá nhân', 'Ngân hàng (chưa gán)', '1300000', '1800000']) assert.ok(x.includes(t), t);
+  const one = await all({ account: vcb.id });
+  assert.ok(one.includes('Khoản VCB') && !one.includes('Khoản TCB') && !one.includes('19037788'));
+  const oneFull = await all({ account: vcb.id, scope: 'full' });
+  assert.ok(!oneFull.includes('Khoản TCB') && !oneFull.includes('19037788'), 'một tài khoản: không kèm sheet của cả sổ');
+  assert.equal(bookExportName({ name: 'Cty' }, '20261201', '20261231', 'cong ty psi'), 'So_ke_toan_Cty_cong-ty-psi_20261201_20261231.xlsx');
+  assert.equal(bookExportName({ name: '' }, 'a', 'b'), 'So_ke_toan_cong-ty_a_b.xlsx');
+  const full = await all({ scope: 'full' });
+  assert.ok(!full.includes(vcb.id) && !full.includes(tcb.id), 'không lộ tk_…');
 });

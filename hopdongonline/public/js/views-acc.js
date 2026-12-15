@@ -742,15 +742,16 @@ async function accOpen(root, tab) {
 }
 
 // ---------- Xuất Excel (task5.md 6.7) ----------
-function accExportModal(a) {
+function accExportModal(a, acct = 'all', period = '') {
   const C = DocVault;
   const book = a.book;
   const years = [...new Set([...book.invoices, ...book.others, ...book.payments].map((x) => x.date.slice(0, 4)).filter(Boolean))].sort().reverse();
   const opts = years
-    .map((y) => `<optgroup label="${y}">${accOpts([[`y:${y}`, `Năm ${y}`], ...[4, 3, 2, 1].map((q) => [`q:${y}:${q}`, `Quý ${q}/${y}`]), ...Array.from({ length: 12 }, (_, i) => 12 - i).map((m) => [`m:${y}:${m}`, `Tháng ${m}/${y}`])], '')}</optgroup>`)
+    .map((y) => `<optgroup label="${y}">${accOpts([[`y:${y}`, `Năm ${y}`], ...[4, 3, 2, 1].map((q) => [`q:${y}:${q}`, `Quý ${q}/${y}`]), ...Array.from({ length: 12 }, (_, i) => 12 - i).map((m) => [`m:${y}:${m}`, `Tháng ${m}/${y}`])], period)}</optgroup>`)
     .join('');
   const m = modal('Xuất Excel (.xlsx)', `<form data-el="exp">
     <label class="f"><span>Phạm vi</span><select name="period"><option value="all">Mọi kỳ</option>${opts}</select></label>
+    <label class="f"><span>Tài khoản tiền</span><select name="account">${accOpts([['all', 'Tất cả tài khoản'], ...C.cashAccountSummary(book, C.cashJournal(book), []).map((x) => [x.id, `${x.label}${x.account && x.account.owner === 'personal' ? ' · cá nhân' : ''}`])], acct)}</select></label>
     <div class="acc-choice"><span>Nội dung</span>
       <label class="check"><input type="radio" name="scope" value="cash" ${accSimple() ? 'checked' : ''}> <span><b>Thu chi</b> — nhật ký thu chi + tổng hợp theo tháng</span></label>
       <label class="check"><input type="radio" name="scope" value="full" ${accSimple() ? '' : 'checked'}> <span><b>Toàn bộ sổ</b> — thêm hoá đơn, thanh toán, vốn góp, TSCĐ, kho, nhật ký chung, cân đối số phát sinh</span></label></div>
@@ -758,6 +759,16 @@ function accExportModal(a) {
     <p class="small muted">File tạo ngay trên máy (dùng được cả khi offline). Bản xuất chỉ để xem — sửa trong file không thay đổi sổ.</p>
     <div class="form-foot"><button class="btn primary" type="submit">${icon('download')}Tạo file Excel</button></div></form>`);
   const form = $('[data-el=exp]', m.el);
+  // Chọn một tài khoản: chỉ xuất thu chi của tài khoản đó ("Toàn bộ sổ" không tách được theo tài khoản)
+  const syncScope = () => {
+    const one = form.account.value !== 'all';
+    const full = $('input[name=scope][value=full]', form);
+    full.disabled = one;
+    full.closest('label').classList.toggle('muted', one);
+    if (one) $('input[name=scope][value=cash]', form).checked = true;
+  };
+  form.account.onchange = syncScope;
+  syncScope();
   form.onsubmit = (e) => {
     e.preventDefault();
     const btn = $('button[type=submit]', form);
@@ -770,9 +781,11 @@ function accExportModal(a) {
         from: range.from,
         to: range.to,
         scope: ($('input[name=scope]:checked', form) || {}).value === 'full' ? 'full' : 'cash',
+        account: form.account.value === 'all' ? undefined : form.account.value,
         meta: { company: book.company, preparedBy: a.store.user || '', preparedAt: new Date().toLocaleString('vi-VN', { hour12: false }), log: await a.store.readLog() },
       });
-      const name = C.bookExportName(book.company, range.from, range.to);
+      const one = form.account.value === 'all' ? '' : form.account.selectedOptions[0].textContent;
+      const name = C.bookExportName(book.company, range.from, range.to, one);
       accDownload(bytes, name);
       if (form.drive && form.drive.checked) {
         btn.textContent = 'Đang lưu lên Drive…';
@@ -1022,6 +1035,9 @@ async function viewAccSimpleLog(root, query = {}) {
   };
   $('[data-f=period]', a.body).onchange = (e) => { f.period = e.target.value; render(); };
   $('[data-f=q]', a.body).oninput = (e) => { f.q = e.target.value.trim(); render(); };
+  // "Xuất Excel" chọn sẵn tài khoản + kỳ đang lọc
+  const exp = $('[data-act=export]', root);
+  if (exp) exp.onclick = () => accExportModal(a, f.acct, f.period);
   if (a.canEdit) {
     const open = (flow) => accDemoGate(a).then((ok) => ok && accSimpleTxModal(a, flow));
     $('[data-act=thu]', a.body).onclick = () => open('Thu');

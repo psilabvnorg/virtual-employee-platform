@@ -4,7 +4,8 @@
 import { ymdToSerial } from '../ledger/schema.ts';
 import { buildXlsx, type XlsxCell, type XlsxSheet } from '../xlsx.ts';
 import { buildJournal } from './build.ts';
-import { cashJournal, cashTotals } from './cashbook.ts';
+import { bankShort } from './banks.ts';
+import { accountIdOf, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals } from './cashbook.ts';
 import { isDemoId } from './demo.ts';
 import { depreciationSheet, type ExportMeta, inventorySheet, journalSheet, trialSheet } from './export.ts';
 import { inventoryCosting } from './inventory.ts';
@@ -20,6 +21,8 @@ export interface BookExportOptions {
   to: string;
   /** 'cash' = chỉ thu chi · 'full' = toàn bộ sổ */
   scope: 'cash' | 'full';
+  /** Chỉ xuất thu chi của một tài khoản tiền ('' = ngân hàng chưa gán). Bỏ trống = mọi tài khoản. */
+  account?: string;
   meta: {
     company: Pick<CompanySettings, 'name' | 'taxCode' | 'address'> & Partial<CompanySettings>;
     preparedBy?: string;
@@ -69,18 +72,18 @@ function tableSheet(name: string, def: TableDef, rows: Record<string, unknown>[]
   return { name, rows: all, widths: autoWidths(all), freezeRows: 1 };
 }
 
-/** Tên file: So_ke_toan_<ten-cong-ty>_<tu-ngay>_<den-ngay>.xlsx */
-export function bookExportName(company: Pick<CompanySettings, 'name'>, from: string, to: string): string {
-  const slug =
-    String(company.name || 'cong-ty')
+/** Tên file: So_ke_toan_<ten-cong-ty>[_<tai-khoan>]_<tu-ngay>_<den-ngay>.xlsx */
+export function bookExportName(company: Pick<CompanySettings, 'name'>, from: string, to: string, account = ''): string {
+  const slugOf = (text: string) =>
+    text
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .replace(/đ/g, 'd')
       .replace(/Đ/g, 'D')
       .replace(/[^A-Za-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'cong-ty';
-  return `So_ke_toan_${slug}_${from}_${to}.xlsx`;
+      .slice(0, 40);
+  return `${['So_ke_toan', slugOf(String(company.name || '')) || 'cong-ty', slugOf(account), from, to].filter(Boolean).join('_')}.xlsx`;
 }
 
 /** Kỳ thực tế của bản xuất (điền from / to rỗng theo dữ liệu sổ). */
@@ -97,6 +100,11 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
   const demo =
     book.invoices.some((i) => isDemoId(i.id)) || book.others.some((x) => isDemoId(x.id)) || book.payments.some((x) => isDemoId(x.id)) || book.shareholders.some((x) => isDemoId(x.id));
   const sheets: XlsxSheet[] = [];
+  const accounts = new Map(cashAccountList(book, { archived: true }).map((a) => [a.id, a]));
+  const only = o.account;
+  // Xuất một tài khoản: chỉ phần thu chi — các sheet của cả sổ (hoá đơn, nhật ký chung…) không tách được theo tài khoản
+  const scope = only === undefined ? o.scope : 'cash';
+  const ownerText = (a: { owner: string } | undefined) => (a ? (a.owner === 'personal' ? 'Cá nhân' : 'Công ty') : '');
 
   // ---------- Thông tin ----------
   const info: XlsxCell[][] = [
@@ -107,7 +115,8 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
     [{ v: 'Địa chỉ', s: 'bold' }, c.address],
     [{ v: 'Chế độ kế toán', s: 'bold' }, c.regime === 'tt132' ? 'TT 132 (DN siêu nhỏ)' : 'TT 133 (DN nhỏ và vừa)'],
     [{ v: 'Kỳ xuất', s: 'bold' }, `${formatYmd(from)} – ${formatYmd(to)}`],
-    [{ v: 'Nội dung', s: 'bold' }, o.scope === 'full' ? 'Toàn bộ sổ' : 'Thu chi'],
+    [{ v: 'Nội dung', s: 'bold' }, scope === 'full' ? 'Toàn bộ sổ' : 'Thu chi'],
+    [{ v: 'Tài khoản tiền', s: 'bold' }, only === undefined ? 'Tất cả' : cashAccountLabel(accounts.get(only))],
     [{ v: 'Thời điểm xuất', s: 'bold' }, o.meta.preparedAt ?? new Date().toLocaleString('vi-VN', { hour12: false })],
     [{ v: 'Người xuất', s: 'bold' }, o.meta.preparedBy ?? ''],
     [],
@@ -117,13 +126,15 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
   sheets.push({ name: 'Thông tin', rows: info, widths: [22, 70], merges: ['A1:B1'] });
 
   // ---------- Thu chi ----------
-  const cash = cashJournal(book)
-    .filter((r) => inP(r.date))
-    .reverse();
-  const head = ['Ngày', 'Loại', 'Nội dung', 'Đối tác', 'Thu', 'Chi', 'TK tiền', 'Số HĐ', 'Hồ sơ', 'Ghi chú', ...(demo ? ['Mẫu'] : [])].map((v) => ({ v, s: 'header' as const }));
+  const journal = cashJournal(book);
+  const inPeriod = journal.filter((r) => inP(r.date)).reverse();
+  const cash = only === undefined ? inPeriod : inPeriod.filter((r) => r.accountId === only);
+  const head = ['Ngày', 'Loại', 'Nội dung', 'Đối tác', 'Thu', 'Chi', 'Tài khoản tiền', 'Ngân hàng', 'Số tài khoản', 'Chủ tài khoản', 'TK của', 'Số HĐ', 'Hồ sơ', 'Ghi chú', ...(demo ? ['Mẫu'] : [])].map((v) => ({ v, s: 'header' as const }));
   const rows: XlsxCell[][] = [head];
   for (const r of cash) {
     const money = (flow: string): XlsxCell => (r.flow === flow ? { v: r.amount, s: r.open ? 'moneyItalic' : 'money' } : '');
+    // Hoá đơn chưa thanh toán chưa có tài khoản tiền → để trống
+    const acc = r.accountId === undefined ? undefined : accounts.get(r.accountId);
     rows.push([
       dateCell(r.date),
       r.type,
@@ -131,7 +142,11 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
       r.party,
       money('Thu'),
       money('Chi'),
-      r.account === '1111' ? 'Tiền mặt' : r.account === '1121' ? 'Chuyển khoản' : r.account,
+      r.accountId === undefined ? '' : cashAccountLabel(acc),
+      bankShort(acc?.bank),
+      acc?.number ?? '', // chữ, không phải số: giữ số 0 ở đầu
+      acc?.holder ?? '',
+      ownerText(acc),
       r.docNo && r.docNo !== '(chưa có số)' ? r.docNo : '',
       linkCell(r.docUrl, 'Mở hồ sơ'),
       r.open ?? '',
@@ -141,22 +156,44 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
   const tot = cashTotals(cash);
   rows.push([{ v: `Tổng (${cash.filter((r) => !r.open).length} khoản)`, s: 'bold' }, '', '', '', { v: tot.thu, s: 'moneyBold' }, { v: tot.chi, s: 'moneyBold' }, { v: 'Chênh lệch', s: 'bold' }, { v: tot.thu - tot.chi, s: 'moneyBold' }]);
   if (cash.some((r) => r.open)) rows.push([{ v: 'Dòng in nghiêng: hoá đơn chưa thanh toán — không cộng vào tổng.', s: 'italic' }]);
-  sheets.push({ name: 'Thu chi', rows, widths: [11, 26, 44, 26, 15, 15, 14, 16, 11, 16, ...(demo ? [6] : [])], freezeRows: 1 });
+  sheets.push({ name: 'Thu chi', rows, widths: [11, 26, 44, 26, 15, 15, 24, 16, 20, 26, 10, 16, 11, 16, ...(demo ? [6] : [])], freezeRows: 1 });
+
+  // ---------- Theo tài khoản ----------
+  const sums = cashAccountSummary(book, journal, inPeriod, to).filter((x) => only === undefined || x.id === only);
+  const byAcc: XlsxCell[][] = [
+    ['Tài khoản tiền', 'Ngân hàng', 'Số tài khoản', 'Chủ tài khoản', 'TK của', 'Số khoản', `Số dư trước ${formatYmd(from)}`, 'Tổng thu', 'Tổng chi', `Số dư tới ${formatYmd(to)}`].map((v) => ({ v, s: 'header' as const })),
+    ...sums.map((x): XlsxCell[] => [
+      x.label,
+      bankShort(x.account?.bank),
+      x.account?.number ?? '',
+      x.account?.holder ?? '',
+      ownerText(x.account),
+      x.n,
+      { v: x.balance - x.thu + x.chi, s: 'money' },
+      { v: x.thu, s: 'money' },
+      { v: x.chi, s: 'money' },
+      { v: x.balance, s: 'money' },
+    ]),
+    [],
+    [{ v: 'Số dư = số dư lúc bắt đầu ghi sổ của tài khoản + thu − chi trong Nhật ký thu chi.', s: 'italic' }],
+  ];
+  if (sums.some((x) => x.account?.owner === 'personal')) byAcc.push([{ v: 'Tài khoản cá nhân: số dư âm = công ty đang nợ chủ khoản đã chi hộ; dương = chủ đang giữ tiền của công ty.', s: 'italic' }]);
+  sheets.push({ name: 'Theo tài khoản', rows: byAcc, widths: [24, 16, 20, 26, 10, 10, 22, 18, 18, 22], freezeRows: 1 });
 
   // ---------- Tổng hợp tháng ----------
   const build = buildJournal(book, { through: monthEnd(to > today ? to : today) });
   const months: string[] = [];
   for (let m = monthStart(from); m <= to; m = monthStart(addDays(monthEnd(m), 1))) months.push(m);
-  const sum: XlsxCell[][] = [['Tháng', 'Tổng thu', 'Tổng chi', 'Chênh lệch', 'Tiền cuối tháng (111 + 112)'].map((v) => ({ v, s: 'header' as const }))];
+  const sum: XlsxCell[][] = [['Tháng', 'Tổng thu', 'Tổng chi', 'Chênh lệch', only === undefined ? 'Tiền cuối tháng (111 + 112)' : 'Số dư tài khoản cuối tháng'].map((v) => ({ v, s: 'header' as const }))];
   for (const m of months) {
     const t = cashTotals(cash.filter((r) => r.date.slice(0, 6) === m.slice(0, 6)));
     const end = monthEnd(m) < to ? monthEnd(m) : to;
-    sum.push([`${m.slice(4, 6)}/${m.slice(0, 4)}`, { v: t.thu, s: 'money' }, { v: t.chi, s: 'money' }, { v: t.thu - t.chi, s: 'money' }, { v: build.index.balance(['111', '112'], end), s: 'money' }]);
+    sum.push([`${m.slice(4, 6)}/${m.slice(0, 4)}`, { v: t.thu, s: 'money' }, { v: t.chi, s: 'money' }, { v: t.thu - t.chi, s: 'money' }, { v: only === undefined ? build.index.balance(['111', '112'], end) : cashAccountSummary(book, journal, [], end).find((x) => x.id === only)?.balance ?? 0, s: 'money' }]);
   }
   sum.push([{ v: 'Cộng', s: 'bold' }, { v: tot.thu, s: 'moneyBold' }, { v: tot.chi, s: 'moneyBold' }, { v: tot.thu - tot.chi, s: 'moneyBold' }, '']);
   sheets.push({ name: 'Tổng hợp tháng', rows: sum, widths: [10, 18, 18, 18, 26], freezeRows: 1 });
 
-  if (o.scope === 'full') {
+  if (scope === 'full') {
     const meta: ExportMeta = { company: { name: c.name, taxCode: c.taxCode, address: c.address }, status: 'Bản xuất để xem', preparedBy: o.meta.preparedBy, preparedAt: o.meta.preparedAt };
     const paidOf = new Map<string, number>();
     for (const p of book.payments) paidOf.set(p.invoiceId, (paidOf.get(p.invoiceId) ?? 0) + p.amount);
@@ -166,12 +203,19 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
     ];
     const invs = book.invoices.filter((i) => inP(i.date));
     const rowsOf = (list: object[]) => list as Record<string, unknown>[];
+    // Cột tài khoản của bảng gốc chứa ID nội bộ (tk_…) → thay bằng tên + số tài khoản
+    const known = new Set(accounts.keys());
+    const named = (list: { ledgerAccountId?: string; cashAccount?: string }[]) =>
+      rowsOf(list.map((r) => {
+        const a = accounts.get(accountIdOf(r, known));
+        return { ...r, ledgerAccountId: a ? [cashAccountLabel(a), a.number].filter(Boolean).join(' — ') : undefined };
+      }));
     sheets.push(tableSheet('Hoá đơn vào', TABLES.purchases, invs.filter((i) => i.direction === 'in').map((i) => invoiceRow(i)), payCols, demo));
     sheets.push(tableSheet('Hoá đơn ra', TABLES.sales, invs.filter((i) => i.direction === 'out').map((i) => invoiceRow(i)), payCols, demo));
     const lines = invs.flatMap((i) => i.lines.map((l, k) => ({ invoiceId: i.id, stt: k + 1, ...l })));
     if (lines.length) sheets.push(tableSheet('Dòng hàng hoá đơn', TABLES.lines, lines, [], demo));
-    sheets.push(tableSheet('Thanh toán', TABLES.payments, rowsOf(book.payments.filter((p) => inP(p.date))), [], demo));
-    sheets.push(tableSheet('Thu chi khác', TABLES.others, rowsOf(book.others.filter((x) => inP(x.date))), [], demo));
+    sheets.push(tableSheet('Thanh toán', TABLES.payments, named(book.payments.filter((p) => inP(p.date))), [], demo));
+    sheets.push(tableSheet('Thu chi khác', TABLES.others, named(book.others.filter((x) => inP(x.date))), [], demo));
     if (book.shareholders.length) sheets.push(tableSheet(c.entity === 'cp' ? 'Cổ đông' : 'Thành viên', TABLES.shareholders, rowsOf(book.shareholders), [], demo));
     if (book.contributions.length) sheets.push(tableSheet('Góp vốn', TABLES.contributions, rowsOf(book.contributions.filter((x) => inP(x.date))), [], demo));
     if (book.assets.length) {

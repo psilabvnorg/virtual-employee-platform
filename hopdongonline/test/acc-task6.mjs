@@ -123,6 +123,14 @@ try {
   await waitText('-5.500.000', '[data-el=sum]');
   await waitText('Số dư Techcombank', '[data-el=stats]');
 
+  // ---------- Xuất Excel: chọn sẵn tài khoản đang lọc ----------
+  await page.click('[data-act=export]');
+  await waitText('Xuất Excel', '.modal');
+  assert.equal(await page.$eval('.modal [name=account]', (e) => e.value), b.accounts[0].id);
+  assert.ok(await page.$eval('.modal [name=scope][value=full]', (e) => e.disabled), 'một tài khoản: không chọn được Toàn bộ sổ');
+  await page.click('.modal [data-el=exp] button[type=submit]');
+  await waitText('_Techcombank-7788-ca-nhan_', '.toast');
+
   if (process.env.SHOT) {
     await page.click('[data-act=chi]');
     await waitText('Thêm khoản chi', '.modal');

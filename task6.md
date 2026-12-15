@@ -204,7 +204,7 @@ Chốt §6 theo đề xuất: một TK **3388** cho cả hai chiều · TK cá n
 | §3 tài khoản tiền, 3388, cảnh báo, nhớ lần trước | xong | `accounting/banks.ts`, `posting.ts` `PERSONAL_CASH_CODE`, `checks.ts` `PERSONAL_PAY_WARNING`; web `accAccountPicker` / `accAccountModal` / `accAccountsManage`; mobile `components/AccountPicker.tsx` |
 | §3.5 gán hàng loạt khoản chưa gán | xong (web) | `assignUnassigned` |
 | §4 xem theo tài khoản | xong | `cashAccountSummary`; web hàng lọc + bảng số dư + cột Tài khoản; mobile hàng lọc + số dư |
-| §4.2 Xuất Excel theo bộ lọc tài khoản | **chưa** | — |
+| §4.2 Xuất Excel theo tài khoản | xong (2026-12-15) | `accounting/book-export.ts`, `accExportModal` |
 | §5 test | core `test/task6.test.ts` (8), web `hopdongonline/test/acc-task6.mjs` (trong `npm test`); mobile: `tsc` + `vite build` |
 
 Khác plan:
