@@ -191,6 +191,8 @@ async function accUploadTrialFiles(dst, g, ctx, say) {
   const cache = new Map();
   const names = new Map();
   const fixed = [];
+  // Cùng một file có thể nằm ở nhiều chỗ (link chứng từ cũ của hoá đơn + bảng file đính kèm cashFiles): tải một lần
+  const done = new Map();
   let n = 0;
   for (const t of [...C.KEYED_TABLES, 'manualEntries']) {
     for (const row of dst.rows(t)) {
@@ -199,6 +201,10 @@ async function accUploadTrialFiles(dst, g, ctx, say) {
       for (const [k, v] of Object.entries(row)) {
         if (typeof v !== 'string' || !v.startsWith(ACC_LINK_LOCAL)) continue;
         const path = decodeURI(v.slice(ACC_LINK_LOCAL.length));
+        if (done.has(path)) {
+          patch[k] = done.get(path);
+          continue;
+        }
         const f = await g.readFile(path).catch(() => null);
         if (!f) continue;
         say(`Đang tải chứng từ lên Drive (${++n})…`);
@@ -211,6 +217,7 @@ async function accUploadTrialFiles(dst, g, ctx, say) {
         used.add(name);
         const up = await ctx.drive.uploadFile({ name, parentId: folderId, data: f.data, mimeType: f.mimeType || 'application/octet-stream', description: 'Kế toán · chuyển từ bản dùng thử' });
         patch[k] = up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`;
+        done.set(path, patch[k]);
       }
       if (Object.keys(patch).length) fixed.push([t, { ...row, ...patch }]);
     }
@@ -554,6 +561,17 @@ function accStopSync() {
   s.offStatus();
   s.offChange();
   ACC.sync = null;
+}
+/** Ô "Hồ sơ" của nhật ký thu chi: chứng từ (link cũ), hợp đồng đầu tiên, và số file nếu nhiều hơn. */
+function accFilesCell(r) {
+  const files = r.files || [];
+  const inv = r.docUrl || (files.find((f) => f.kind === 'invoice') || {}).url;
+  const ct = files.find((f) => f.kind === 'contract');
+  const parts = [];
+  if (inv) parts.push(`<a href="${esc(inv)}" target="_blank" rel="noopener">Mở hồ sơ</a>`);
+  if (ct) parts.push(`<a href="${esc(ct.url)}" target="_blank" rel="noopener">Hợp đồng</a>`);
+  if (files.length > 1) parts.push(`<span class="muted">${files.length} file</span>`);
+  return parts.length ? parts.join('<br>') : '<span class="muted">—</span>';
 }
 /** Chấm trạng thái đồng bộ: Đã đồng bộ · Đang đồng bộ… · n khoản chưa gửi · Lỗi: … */
 function accSyncView(st) {
@@ -1021,7 +1039,7 @@ async function viewAccSimpleLog(root, query = {}) {
               <td>${esc(r.memo || r.party || r.type)}${r.open ? ` <span class="badge signed">${esc(r.open)}</span>` : ''}<div class="small muted">${esc(sub)}</div></td>
               <td class="nowrap small">${r.accountId === undefined ? '' : `${esc(accName(r.accountId))}${acc && acc.owner === 'personal' ? ' <span class="badge signed">cá nhân</span>' : ''}`}</td>
               <td class="right nowrap">${money('Thu', 'ledger-in')}</td><td class="right nowrap">${money('Chi', 'ledger-out')}</td>
-              <td class="nowrap small">${r.docUrl ? `<a href="${esc(r.docUrl)}" target="_blank" rel="noopener">Mở hồ sơ</a>` : '<span class="muted">—</span>'}</td>
+              <td class="nowrap small">${accFilesCell(r)}</td>
               ${a.canEdit ? `<td class="nowrap">${editable ? '<button class="btn sm" type="button" aria-label="Sửa">✎ Sửa</button>' : ''}</td>` : ''}</tr>`;
           })
           .join('')}</tbody><tfoot><tr><td colspan="3"><b>${shown.length} giao dịch</b></td><td class="right nowrap"><b>${accMoney(thu)}</b></td><td class="right nowrap"><b>${accMoney(chi)}</b></td><td colspan="${a.canEdit ? 2 : 1}"></td></tr></tfoot></table>`

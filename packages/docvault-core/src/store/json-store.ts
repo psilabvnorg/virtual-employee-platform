@@ -130,6 +130,7 @@ const TABLE_LABEL: Record<string, string> = {
   manualEntries: 'bút toán tay',
   reports: 'bản chốt báo cáo',
   cashAccounts: 'tài khoản tiền',
+  cashFiles: 'file đính kèm',
 };
 
 /** Trường ngày của bản ghi (cảnh báo ghi vào kỳ đã khoá). */

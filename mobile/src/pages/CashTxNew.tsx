@@ -6,6 +6,8 @@ import {
   CASH_ACCOUNT_ID,
   CASH_KINDS,
   CASH_VAT_RATES,
+  CONTRACT_DOC_TYPES,
+  cashFileMeta,
   type CashFlow,
   type CashKind,
   cashTxCurrent,
@@ -26,19 +28,43 @@ import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { goBack, useBackInterceptor } from '../lib/back';
-import { pickFromGallery, pickPdf, takePages } from '../lib/capture';
 import type { PageItem, PickedPdf } from '../lib/draft';
-import { useLang } from '../lib/labels';
+import { docTypeLabel, useLang } from '../lib/labels';
 import { AccountPicker } from '../components/AccountPicker';
-import { cachedCompany, deleteCash, editCash, lastAccount, recentMemos, recordCash, useBook } from '../lib/cashbook';
+import { DocAttach, DriveNamePreview } from '../components/DocAttach';
+import {
+  type NewCashFile,
+  cachedCompany,
+  deleteCash,
+  editCash,
+  lastAccount,
+  recentMemos,
+  recordCash,
+  removeCashTxFile,
+  txFilesOf,
+  useBook,
+  usePendingDocs,
+} from '../lib/cashbook';
 import { openExternal } from '../lib/labels';
 import { useTags } from '../lib/tags';
+
+
+/** Trang ảnh đã chụp / PDF đã chọn → một PDF (null nếu chưa đính kèm gì). */
+async function toPdf(pages: PageItem[], picked: PickedPdf | null, pageName: (n: number) => string, onProgress: (done: number, total: number) => void): Promise<Blob | null> {
+  if (picked) return picked.blob;
+  if (!pages.length) return null;
+  return imagesToPdf(
+    pages.map((p, i) => ({ blob: p.blob, rotate: p.rotate, name: pageName(i + 1) })),
+    { onProgress },
+  );
+}
 
 /**
  * ＋ Thu / ＋ Chi (sổ thu chi chung với web): loại, số tiền (đã gồm VAT), nội dung, ngày, người trả / nhận,
  * tài khoản tiền (tiền mặt / ngân hàng công ty / cá nhân), thuế GTGT (khoản có hoá đơn, mặc định theo Thiết lập trên
- * web), tag + ảnh chứng từ (chụp nhiều trang → PDF, lưu vào kho hồ sơ).
- * /ledger/edit/:base — sửa khoản đã có (task6.md §2): điền sẵn, đổi được cả thu ↔ chi, thay chứng từ, xoá.
+ * web), tag + file đính kèm tuỳ chọn: hoá đơn / chứng từ và hợp đồng / giấy tờ liên quan (chụp nhiều trang → PDF, lưu
+ * vào kho hồ sơ như "Lưu tài liệu").
+ * /ledger/edit/:base — sửa khoản đã có (task6.md §2): điền sẵn, đổi được cả thu ↔ chi, xem / xoá / thêm file, xoá khoản.
  */
 export default function CashTxNew() {
   const { flow: flowParam, base } = useParams();
@@ -60,7 +86,8 @@ export default function CashTxNew() {
   const [date, setDate] = useState(() => ymdToIso(toYmd(new Date())));
   // Tài khoản: lần dùng trước theo thu / chi; '' = khoản cũ chuyển khoản chưa gán
   const [account, setAccount] = useState<string | null>(null);
-  const [docUrl, setDocUrl] = useState('');
+  const pending = usePendingDocs();
+  const [askRemoveFile, setAskRemoveFile] = useState<{ id: string; pendingId?: string; label: string } | null>(null);
   const [loaded, setLoaded] = useState(!editing);
   const [notEditable, setNotEditable] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
@@ -68,9 +95,13 @@ export default function CashTxNew() {
   const [tag, setTag] = useState('');
   const [pages, setPages] = useState<PageItem[]>([]);
   const [picked, setPicked] = useState<PickedPdf | null>(null);
+  // Hợp đồng / giấy tờ liên quan (tuỳ chọn)
+  const [cPages, setCPages] = useState<PageItem[]>([]);
+  const [cPicked, setCPicked] = useState<PickedPdf | null>(null);
+  const [cType, setCType] = useState<string>('hop_dong');
+  const [cName, setCName] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [askNoReceipt, setAskNoReceipt] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
 
   // Sửa: điền sẵn một lần khi sổ đã mở
@@ -91,7 +122,6 @@ export default function CashTxNew() {
     setDate(ymdToIso(v.date));
     setAccount(v.accountId ?? '');
     if (v.vatRate) setVat(v.vatRate);
-    setDocUrl(v.docUrl ?? '');
     setLoaded(true);
   }, [editing, loaded, store, base]);
   // Thêm mới: chọn sẵn tài khoản dùng lần trước khi sổ mở xong. Chỉ một lần, và không bao giờ sau khi người dùng đã
@@ -107,10 +137,11 @@ export default function CashTxNew() {
   };
 
   const pagesRef = useRef(pages);
-  pagesRef.current = pages;
+  pagesRef.current = [...pages, ...cPages];
   useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
-  const dirty = !editing ? !!amount || !!memo.trim() || pages.length > 0 || !!picked : pages.length > 0 || !!picked;
+  const attached = pages.length > 0 || !!picked || cPages.length > 0 || !!cPicked;
+  const dirty = !editing ? !!amount || !!memo.trim() || attached : attached;
   useBackInterceptor(() => {
     setAskDiscard(true);
     return true;
@@ -128,58 +159,26 @@ export default function CashTxNew() {
       setBusy('');
     }
   }
-  const shoot = () => addReceipt(async () => {
-    const list = await takePages();
-    if (list.length) {
-      setPicked(null);
-      setPages((x) => [...x, ...list]);
-    }
-  });
-  const gallery = () => addReceipt(async () => {
-    const list = await pickFromGallery();
-    if (list.length) {
-      setPicked(null);
-      setPages((x) => [...x, ...list]);
-    }
-  });
-  const pdf = () => addReceipt(async () => {
-    const f = await pickPdf();
-    if (f) {
-      pages.forEach((p) => URL.revokeObjectURL(p.url));
-      setPages([]);
-      setPicked(f);
-    }
-  });
-  function removePage(pid: string) {
-    setPages((x) => {
-      const p = x.find((y) => y.id === pid);
-      if (p) URL.revokeObjectURL(p.url);
-      return x.filter((y) => y.id !== pid);
-    });
-  }
-
   function submit(e?: React.FormEvent) {
     e?.preventDefault();
     setError('');
     if (!parseVnd(amount)) return setError(t('amount_invalid'));
     if (!memo.trim()) return setError(t('reason_required'));
     if (!isValidYmd(date.replace(/-/g, ''))) return setError(t('date_invalid'));
-    if (!editing && !pages.length && !picked) return setAskNoReceipt(true);
     save();
   }
 
   async function save() {
-    setAskNoReceipt(false);
     flushSync(() => setBusy(t('saving_tx')));
     try {
-      let receipt: Blob | null = picked?.blob ?? null;
-      if (pages.length) {
-        receipt = await imagesToPdf(
-          pages.map((p, i) => ({ blob: p.blob, rotate: p.rotate, name: t('page_n', { n: i + 1 }) })),
-          { onProgress: (done, total) => setBusy(t('making_pdf', { done, total })) },
-        );
-        setBusy(t('saving_tx'));
-      }
+      const pageName = (n: number) => t('page_n', { n });
+      const progress = (done: number, total: number) => setBusy(t('making_pdf', { done, total }));
+      const receipt = await toPdf(pages, picked, pageName, progress);
+      const cPdf = await toPdf(cPages, cPicked, pageName, progress);
+      const files: NewCashFile[] = [];
+      if (receipt) files.push({ kind: 'invoice', pdf: receipt });
+      if (cPdf) files.push({ kind: 'contract', pdf: cPdf, docType: cType, name: cName });
+      setBusy(t('saving_tx'));
       const entry = {
         flow,
         kind,
@@ -191,15 +190,26 @@ export default function CashTxNew() {
         vatRate: kind === 'inv' ? vat : undefined,
       };
       if (editing) {
-        const status = await editCash(base!, entry, receipt ? { tag, docName: '', pdf: receipt } : undefined);
+        const status = await editCash(base!, entry, tag, files);
         navigate('/ledger', { replace: true, state: { flash: t(status === 'synced' ? 'cash_edited' : 'saved_queued') } });
         return;
       }
-      const status = await recordCash({ ...entry, ...(account ? {} : { cashAccount: '1111' }), tag, docName: '', pdf: receipt });
+      const status = await recordCash({ ...entry, ...(account ? {} : { cashAccount: '1111' }), tag, files });
       navigate('/ledger', { replace: true, state: { flash: t(status === 'synced' ? 'cash_saved_synced' : 'saved_queued') } });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy('');
+    }
+  }
+
+  async function removeFile() {
+    const f = askRemoveFile;
+    setAskRemoveFile(null);
+    if (!f) return;
+    try {
+      await removeCashTxFile(base!, f.id, f.pendingId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -235,6 +245,7 @@ export default function CashTxNew() {
   const field = 'w-full min-h-[52px] bg-surface border border-muted rounded-2xl px-4 text-fg text-base focus:outline-none focus:border-accent';
   const chip = (on: boolean) =>
     `min-h-[40px] px-3.5 rounded-full text-sm border ${on ? 'bg-accent text-on-accent border-accent font-semibold' : 'bg-surface text-fg2 border-muted'}`;
+  const fileList = editing ? txFilesOf(store, base!, pending) : { files: [], waiting: [] };
   const gross = parseVnd(amount) ?? 0;
   const vatAmt = kind === 'inv' ? vatIncluded(gross, vat) : 0;
   const warnings = account ? cashTxWarnings({ flow, kind, amount: gross, date: date.replace(/-/g, ''), accountId: account }, accounts) : [];
@@ -356,56 +367,73 @@ export default function CashTxNew() {
           </div>
         </div>
 
+        {editing && (fileList.files.length > 0 || fileList.waiting.length > 0) && (
+          <div>
+            <span className="block text-sm text-dim mb-1.5">{t('cash_files')}</span>
+            <div className="bg-surface rounded-2xl border border-fg/5 px-3">
+              {fileList.files.map((f, i) => (
+                <div key={f.id} className="flex items-center gap-2 py-2 border-b border-fg/5 last:border-0">
+                  <span className="text-lg">{f.kind === 'contract' ? '📝' : '🧾'}</span>
+                  <button type="button" onClick={() => openExternal(f.url)} className="flex-1 min-w-0 min-h-[44px] text-left">
+                    <span className="block text-fg text-sm font-medium truncate">{f.name || t(f.kind === 'contract' ? 'cash_file_contract' : 'cash_file_invoice', { n: i + 1 })}</span>
+                    <span className="block text-xs text-accent">{t(f.kind === 'contract' ? 'cash_file_contract_kind' : 'cash_file_invoice_kind')} · {t('open')} ↗</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAskRemoveFile({ id: f.id, label: f.name || t(f.kind === 'contract' ? 'cash_file_contract_kind' : 'cash_file_invoice_kind') })}
+                    className="tap rounded-xl text-red-400 active:bg-fg/10"
+                    aria-label={t('remove')}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              {fileList.waiting.map((d) => (
+                <div key={d.id} className="flex items-center gap-2 py-2 border-b border-fg/5 last:border-0">
+                  <span className="text-lg">{d.fileKind === 'contract' ? '📝' : '🧾'}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-fg text-sm font-medium truncate">{d.docName || d.input.memo}</span>
+                    <span className="block text-xs text-amber-500">{t(d.fileKind === 'contract' ? 'contract_not_synced' : 'doc_not_synced')}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAskRemoveFile({ id: d.fileId ?? d.id, pendingId: d.id, label: d.docName || d.input.memo })}
+                    className="tap rounded-xl text-red-400 active:bg-fg/10"
+                    aria-label={t('remove')}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div>
-          <span className="block text-sm text-dim mb-1.5">{t('receipt')}</span>
-          {editing && docUrl && !picked && !pages.length && (
-            <div className="flex items-center gap-2 mb-2">
-              <button type="button" onClick={() => openExternal(docUrl)} className="min-h-[44px] px-4 rounded-2xl bg-surface border border-muted text-accent text-sm font-semibold">
-                📎 {t('cash_view_receipt')}
-              </button>
-              <span className="text-xs text-dim">{t('cash_replace_receipt')}</span>
-            </div>
-          )}
-          {picked ? (
-            <div className="bg-surface rounded-2xl p-3 flex items-center gap-3 border border-fg/5">
-              <div className="w-10 h-12 rounded-md bg-red-600 text-white font-black flex items-center justify-center text-xs shrink-0">PDF</div>
-              <p className="text-fg text-sm truncate flex-1">{picked.name}</p>
-              <button type="button" onClick={() => setPicked(null)} className="tap rounded-xl text-red-400 active:bg-fg/10" aria-label={t('receipt_clear')}>
-                ✕
-              </button>
-            </div>
-          ) : (
-            pages.length > 0 && (
-              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
-                {pages.map((p, i) => (
-                  <div key={p.id} className="relative shrink-0 w-20 h-24 rounded-xl overflow-hidden bg-surface border border-fg/10">
-                    <img src={p.url} alt={t('page_n', { n: i + 1 })} className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => removePage(p.id)}
-                      aria-label={t('remove')}
-                      className="absolute top-0 right-0 w-9 h-9 flex items-center justify-center text-white bg-black/60 rounded-bl-xl text-sm"
-                    >
-                      ✕
-                    </button>
-                    <span className="absolute bottom-0 inset-x-0 text-center text-[10px] bg-black/60 text-white">{i + 1}</span>
-                  </div>
+          <span className="block text-sm text-dim mb-1.5">{t(editing ? 'cash_add_invoice' : 'receipt_optional')}</span>
+          <DocAttach pages={pages} setPages={setPages} picked={picked} setPicked={setPicked} run={addReceipt} />
+        </div>
+
+        <div>
+          <span className="block text-sm text-dim mb-1.5">{t(editing ? 'cash_add_contract' : 'cash_contract')}</span>
+          <p className="text-xs text-dim mb-2">{t('cash_contract_hint')}</p>
+          <DocAttach pages={cPages} setPages={setCPages} picked={cPicked} setPicked={setCPicked} run={addReceipt} />
+          {(cPages.length > 0 || !!cPicked) && (
+            <div className="space-y-3 mt-3">
+              <div className="flex flex-wrap gap-2">
+                {CONTRACT_DOC_TYPES.map((k) => (
+                  <button key={k} type="button" aria-pressed={cType === k} onClick={() => setCType(k)} className={chip(cType === k)}>
+                    {docTypeLabel(k, lang)}
+                  </button>
                 ))}
               </div>
-            )
+              <label className="block">
+                <span className="block text-sm text-dim mb-1.5">{t('name_label')}</span>
+                <input className={field} value={cName} onChange={(e) => setCName(e.target.value)} placeholder={memo.trim() || t('name_placeholder')} maxLength={80} />
+              </label>
+              <DriveNamePreview meta={cashFileMeta({ kind, date: date.replace(/-/g, ''), memo, party }, { kind: 'contract', docType: cType, name: cName }, tag)} />
+            </div>
           )}
-          <div className="grid grid-cols-3 gap-2 mt-1">
-            <button type="button" onClick={shoot} className="min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
-              📷 {t('receipt_take')}
-            </button>
-            <button type="button" onClick={gallery} className="min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
-              🖼 {t('receipt_gallery')}
-            </button>
-            <button type="button" onClick={pdf} className="min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80">
-              📎 {t('receipt_pdf')}
-            </button>
-          </div>
-          {pages.length > 0 && <p className="text-xs text-dim mt-2">{t('receipt_pages', { count: pages.length })}</p>}
         </div>
 
         {error && <p className="text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
@@ -435,12 +463,13 @@ export default function CashTxNew() {
         onCancel={() => setAskDelete(false)}
       />
       <ConfirmDialog
-        open={askNoReceipt}
-        title={t('no_receipt_title')}
-        message={t('no_receipt_desc')}
-        confirmLabel={t('no_receipt_confirm')}
-        onConfirm={save}
-        onCancel={() => setAskNoReceipt(false)}
+        open={!!askRemoveFile}
+        title={t('cash_file_remove_title')}
+        message={t('cash_file_remove_desc', { name: askRemoveFile?.label ?? '' })}
+        confirmLabel={t('remove')}
+        danger
+        onConfirm={removeFile}
+        onCancel={() => setAskRemoveFile(null)}
       />
       <ConfirmDialog
         open={askDiscard}

@@ -5,7 +5,7 @@ import { type CashJournalRow, type SyncStatus, cashAccountLabel, cashAccountList
 import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { fmtYmd, openExternal } from '../lib/labels';
-import { exportExcel, keepDemo, online, removeDemo, removePendingDoc, syncNow, useBook, usePendingDocs } from '../lib/cashbook';
+import { exportExcel, isContractDoc, keepDemo, online, removeDemo, removePendingDoc, syncNow, useBook, usePendingDocs } from '../lib/cashbook';
 import { shareFiles } from '../lib/share';
 
 function ExcelIcon({ className = 'w-6 h-6' }: { className?: string }) {
@@ -120,7 +120,9 @@ export default function CashBook() {
           {fmtYmd(r.date)} · {r.type}
           {r.party ? ` · ${r.party}` : ''}
           {r.accountId !== undefined && accSel === 'all' ? ` · ${accLabel(r.accountId)}` : ''}
-          {r.docUrl ? ' · 📎' : ''}
+          {r.docUrl || r.files?.some((f) => f.kind === 'invoice') ? ' · 📎' : ''}
+          {r.files?.some((f) => f.kind === 'contract') ? ' · 📝' : ''}
+          {r.files && r.files.length > 1 ? ` ${r.files.length}` : ''}
         </p>
         {r.open && <span className="inline-block mt-1 text-[11px] text-amber-300 bg-amber-950/50 rounded-full px-2 py-0.5">{r.open}</span>}
       </div>
@@ -235,9 +237,9 @@ export default function CashBook() {
             {pending.map((p) => (
               <div key={p.id} className="flex items-start gap-3 py-3 border-b border-fg/5 last:border-0">
                 <div className="min-w-0 flex-1">
-                  <p className="text-fg text-sm font-medium break-words">📎 {p.input.memo}</p>
+                  <p className="text-fg text-sm font-medium break-words">{isContractDoc(p) ? '📝' : '📎'} {p.input.memo}</p>
                   <p className="text-xs text-dim mt-0.5">
-                    {fmtYmd(p.input.date)} · <span className="text-amber-300">{t('doc_not_synced')}</span>
+                    {fmtYmd(p.input.date)} · <span className="text-amber-300">{t(isContractDoc(p) ? 'contract_not_synced' : 'doc_not_synced')}</span>
                     {p.lastError ? ` · ${p.lastError}` : ''}
                   </p>
                 </div>

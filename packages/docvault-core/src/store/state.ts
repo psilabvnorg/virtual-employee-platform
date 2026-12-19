@@ -2,10 +2,13 @@
 // được chuẩn hoá giống hệt khi đọc từ Google Sheets.
 import { bookFromTables, invoiceRow, type TableName } from '../accounting/sheets.ts';
 import { type Book, type CashAccount, type CompanySettings, defaultCompany, type JournalEntry } from '../accounting/types.ts';
+import { cashFileOf } from '../accounting/cash-files.ts';
 import { clean, liveData, liveRows, OPENING_ID, type Rec, type RecordRow, type State, type StoreTable } from './ops.ts';
 
 /** Bảng có ID dùng chung tên giữa sổ Sheets và sổ JSON. */
-export const KEYED_TABLES = ['shareholders', 'contributions', 'purchases', 'sales', 'payments', 'assets', 'prepaids', 'others', 'items', 'stock', 'cashAccounts'] as const;
+export const KEYED_TABLES = ['shareholders', 'contributions', 'purchases', 'sales', 'payments', 'assets', 'prepaids', 'others', 'items', 'stock', 'cashAccounts', 'cashFiles'] as const;
+/** Bảng riêng của sổ JSON (không có trong sổ Sheets / bookFromTables) */
+const JSON_ONLY = new Set<string>(['cashAccounts', 'cashFiles']);
 export type KeyedTable = (typeof KEYED_TABLES)[number];
 
 /** Thứ tự ổn định trên mọi máy: theo HLC lúc tạo bản ghi (_c), rồi theo ID. */
@@ -71,11 +74,12 @@ export function cashAccountsOfState(state: State): CashAccount[] {
 /** Dựng Book từ trạng thái sổ JSON. */
 export function bookOf(state: State): Book {
   const t: Partial<Record<TableName, Rec[]>> = {};
-  for (const name of KEYED_TABLES) if (name !== 'cashAccounts') t[name] = rowsOf(state, name);
+  for (const name of KEYED_TABLES) if (!JSON_ONLY.has(name)) t[name as TableName] = rowsOf(state, name);
   t.opening = openingRows(state);
   const book = bookFromTables(companyOf(state), t);
   book.manualEntries = manualEntriesOf(state);
   book.cashAccounts = cashAccountsOfState(state);
+  book.cashFiles = rowsOf(state, 'cashFiles').map(cashFileOf).filter((f) => f.tx && f.url);
   return book;
 }
 
@@ -97,6 +101,7 @@ export function bookTables(book: Book): { company: Rec; tables: Record<KeyedTabl
       stock: book.stockMoves.map(asRec),
       manualEntries: book.manualEntries.map(asRec),
       cashAccounts: (book.cashAccounts ?? []).map(asRec),
+      cashFiles: (book.cashFiles ?? []).map(asRec),
     },
     opening: book.opening.map(asRec),
   };

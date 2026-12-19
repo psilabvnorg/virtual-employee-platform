@@ -24,5 +24,6 @@ export * from './flow.ts';
 export * from './txlog.ts';
 export * from './banks.ts';
 export * from './cashbook.ts';
+export * from './cash-files.ts';
 export * from './demo.ts';
 export * from './store.ts';

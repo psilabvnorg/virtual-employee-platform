@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
@@ -114,6 +115,39 @@ try {
   assert.equal(b.payments[0].amount, 5_500_000);
   assert.equal(b.invoices[0].total, 5_500_000);
   assert.equal(b.payments[0].ledgerAccountId, b.accounts[0].id, 'sửa số tiền giữ tài khoản');
+
+  // ---------- file đính kèm: thêm hoá đơn + hợp đồng khi sửa, danh sách file, bỏ một file ----------
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-files-'));
+  const pdfPath = (n) => {
+    const f = path.join(tmpDir, n);
+    fs.writeFileSync(f, '%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+    return f;
+  };
+  await page.click('[data-el=list] tr[data-edit]');
+  await waitText('Thêm hợp đồng / giấy tờ liên quan', '.modal');
+  await (await page.$('.modal [data-el=pages] input[type=file]')).uploadFile(pdfPath('hoa_don_may_in.pdf'));
+  await (await page.$('.modal [data-el=cpages] input[type=file]')).uploadFile(pdfPath('hop_dong_may_in.pdf'));
+  await page.waitForSelector('.modal [data-el=cmeta]:not(.hidden)');
+  await setVal('.modal [name=cName]', 'hop dong may in');
+  await page.click('.modal [data-el=tx] button[type=submit]');
+  await page.waitForFunction(() => ACC.book.store.rows('cashFiles').length === 2 && !document.querySelector('.modal'), { timeout: 20000 }).catch(async (e) => {
+    console.log('TOASTS', await page.$$eval('.toast', (x) => x.map((t) => t.innerText)));
+    throw e;
+  });
+  const files = await page.evaluate(() => ACC.book.store.rows('cashFiles'));
+  assert.deepEqual(files.map((f) => f.kind).sort(), ['contract', 'invoice']);
+  const ct = files.find((f) => f.kind === 'contract');
+  assert.match(ct.name, /hop_dong_may_in-.*-hop_dong\.pdf$/, ct.name);
+  b = await book();
+  const inv0 = await page.evaluate(() => ACC.book.store.rows('purchases')[0].pdfUrl);
+  assert.equal(inv0, files.find((f) => f.kind === 'invoice').url, 'hoá đơn đầu tiên ghi vào link cũ (máy bản cũ vẫn thấy)');
+  await waitText('Hợp đồng', '[data-el=list]');
+  await page.click('[data-el=list] tr[data-edit]');
+  await page.waitForFunction(() => document.querySelectorAll('.modal .acc-files li').length === 2);
+  await page.click('.modal .acc-files li:last-child [data-rm]');
+  await page.waitForFunction(() => document.querySelectorAll('.modal .acc-files li').length === 1);
+  assert.deepEqual(await page.evaluate(() => ACC.book.store.rows('cashFiles').map((f) => f.kind)), ['invoice']);
+  await page.click('.modal .x');
 
   // ---------- lọc theo tài khoản + số dư ----------
   await clickText('[data-el=accts] .acc-acct', 'Tiền mặt');

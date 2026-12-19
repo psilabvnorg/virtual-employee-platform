@@ -129,7 +129,7 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
   const journal = cashJournal(book);
   const inPeriod = journal.filter((r) => inP(r.date)).reverse();
   const cash = only === undefined ? inPeriod : inPeriod.filter((r) => r.accountId === only);
-  const head = ['Ngày', 'Loại', 'Nội dung', 'Đối tác', 'Thu', 'Chi', 'Tài khoản tiền', 'Ngân hàng', 'Số tài khoản', 'Chủ tài khoản', 'TK của', 'Số HĐ', 'Hồ sơ', 'Ghi chú', ...(demo ? ['Mẫu'] : [])].map((v) => ({ v, s: 'header' as const }));
+  const head = ['Ngày', 'Loại', 'Nội dung', 'Đối tác', 'Thu', 'Chi', 'Tài khoản tiền', 'Ngân hàng', 'Số tài khoản', 'Chủ tài khoản', 'TK của', 'Số HĐ', 'Hồ sơ', 'Hợp đồng', 'Số file', 'Ghi chú', ...(demo ? ['Mẫu'] : [])].map((v) => ({ v, s: 'header' as const }));
   const rows: XlsxCell[][] = [head];
   for (const r of cash) {
     const money = (flow: string): XlsxCell => (r.flow === flow ? { v: r.amount, s: r.open ? 'moneyItalic' : 'money' } : '');
@@ -149,6 +149,8 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
       ownerText(acc),
       r.docNo && r.docNo !== '(chưa có số)' ? r.docNo : '',
       linkCell(r.docUrl, 'Mở hồ sơ'),
+      linkCell(r.files?.find((f) => f.kind === 'contract')?.url, 'Mở hợp đồng'),
+      r.files && r.files.length > 1 ? r.files.length : '',
       r.open ?? '',
       ...(demo ? [isDemoId(r.sourceId) || isDemoId(r.id) ? '✓' : ''] : []),
     ]);
@@ -156,7 +158,17 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
   const tot = cashTotals(cash);
   rows.push([{ v: `Tổng (${cash.filter((r) => !r.open).length} khoản)`, s: 'bold' }, '', '', '', { v: tot.thu, s: 'moneyBold' }, { v: tot.chi, s: 'moneyBold' }, { v: 'Chênh lệch', s: 'bold' }, { v: tot.thu - tot.chi, s: 'moneyBold' }]);
   if (cash.some((r) => r.open)) rows.push([{ v: 'Dòng in nghiêng: hoá đơn chưa thanh toán — không cộng vào tổng.', s: 'italic' }]);
-  sheets.push({ name: 'Thu chi', rows, widths: [11, 26, 44, 26, 15, 15, 24, 16, 20, 26, 10, 16, 11, 16, ...(demo ? [6] : [])], freezeRows: 1 });
+  sheets.push({ name: 'Thu chi', rows, widths: [11, 26, 44, 26, 15, 15, 24, 16, 20, 26, 10, 16, 11, 13, 8, 16, ...(demo ? [6] : [])], freezeRows: 1 });
+
+  // ---------- File đính kèm: mọi hoá đơn / hợp đồng của các khoản trong kỳ ----------
+  const withFiles = cash.filter((r) => r.files?.length);
+  if (withFiles.length) {
+    const fileRows: XlsxCell[][] = [['Ngày', 'Nội dung', 'Số tiền', 'Loại file', 'Tên file', 'Link'].map((v) => ({ v, s: 'header' as const }))];
+    for (const r of withFiles)
+      for (const f of r.files!)
+        fileRows.push([dateCell(r.date), r.memo, { v: r.amount, s: 'money' }, f.kind === 'contract' ? 'Hợp đồng / giấy tờ liên quan' : 'Hoá đơn / chứng từ', f.name ?? '', linkCell(f.url, 'Mở')]);
+    sheets.push({ name: 'File đính kèm', rows: fileRows, widths: [11, 44, 15, 28, 50, 8], freezeRows: 1 });
+  }
 
   // ---------- Theo tài khoản ----------
   const sums = cashAccountSummary(book, journal, inPeriod, to).filter((x) => only === undefined || x.id === only);

@@ -1287,7 +1287,9 @@ function accAccountsManage(a, onDone) {
 
 /**
  * ＋ Thu / ＋ Chi, và sửa khoản đã có (edit = ID gốc, task6.md §2). Sửa: điền sẵn từ bản ghi gốc, đổi được loại / số
- * tiền / ngày / nội dung / tài khoản / thuế suất, thay chứng từ, hoặc xoá.
+ * tiền / ngày / nội dung / tài khoản / thuế suất, xem / bỏ / thêm file đính kèm, hoặc xoá.
+ * File đính kèm (tuỳ chọn): hoá đơn / chứng từ và hợp đồng / giấy tờ liên quan — bảng cashFiles (cash-files.ts),
+ * dùng chung với điện thoại.
  */
 function accSimpleTxModal(a, flow, edit = null) {
   const C = DocVault;
@@ -1300,9 +1302,18 @@ function accSimpleTxModal(a, flow, edit = null) {
     edit ? (flow === 'Chi' ? 'Sửa khoản chi' : 'Sửa khoản thu') : flow === 'Chi' ? 'Thêm khoản chi' : 'Thêm khoản thu',
     `<div class="acc-photo"><div class="acc-photo-grid">
       <section>
-        ${v && v.docUrl ? `<p class="small"><a href="${esc(v.docUrl)}" target="_blank" rel="noopener">📎 Xem chứng từ đã lưu</a> <span class="muted">— chọn ảnh / PDF mới bên dưới để thay</span></p>` : ''}
+        ${edit ? '<div data-el="files"></div>' : ''}
+        <div class="small"><b>${edit ? 'Thêm hoá đơn / chứng từ' : 'Hoá đơn / chứng từ'}</b> <span class="muted">(tuỳ chọn)</span></div>
         <div data-el="pages"></div>
         <div class="acc-photo-view hidden" data-el="view"></div>
+        <div class="small" style="margin-top:14px"><b>${edit ? 'Thêm hợp đồng / giấy tờ liên quan' : 'Hợp đồng / giấy tờ liên quan'}</b> <span class="muted">(tuỳ chọn — hợp đồng, phụ lục, CO-CQ của khoản này)</span></div>
+        <div data-el="cpages"></div>
+        <div class="acc-photo-view hidden" data-el="cview"></div>
+        <div class="row hidden" data-el="cmeta">
+          <label class="f"><span>Loại giấy tờ</span><select name="cType">${C.CONTRACT_DOC_TYPES.map((k) => `<option value="${k}">${esc(dvDocTypeLabel(k))}</option>`).join('')}</select></label>
+          <label class="f"><span>Tên gợi nhớ</span><input type="text" name="cName" maxlength="80" placeholder="mặc định: nội dung"></label>
+        </div>
+        <div class="dv-preview hidden" data-el="cprev"><div class="small muted">Tên file · thư mục</div><code data-el="cfname"></code></div>
       </section>
       <form data-el="tx">
         ${edit ? `<div class="f"><span>Thu hay chi</span><div class="acc-seg" role="radiogroup"><button type="button" data-flow="Thu" class="${flow === 'Thu' ? 'sel' : ''}">Thu</button><button type="button" data-flow="Chi" class="${flow === 'Chi' ? 'sel' : ''}">Chi</button></div></div>` : ''}
@@ -1334,6 +1345,35 @@ function accSimpleTxModal(a, flow, edit = null) {
   const pk = accPagesView(el('pages'), el('view'), () => {
     if (!form.amount.value || form.amount.value === '0') form.amount.focus();
   });
+  // Hợp đồng / giấy tờ liên quan: cùng ô kéo thả / dán ảnh như hoá đơn
+  const cpk = accPagesView(el('cpages'), el('cview'), () => renderName());
+  const cType = $('[name=cType]', m.el);
+  const cName = $('[name=cName]', m.el);
+  // File đã đính kèm (sửa): mở / bỏ khỏi khoản — bỏ ngay, đồng bộ sang điện thoại; file trên Drive giữ nguyên.
+  const paintFiles = () => {
+    const box = el('files');
+    if (!box) return;
+    const files = C.cashTxFiles(a.store, edit);
+    box.innerHTML = files.length
+      ? `<div class="small"><b>File đính kèm</b></div><ul class="acc-files">${files
+          .map((f, i) => `<li><span>${f.kind === 'contract' ? '📝' : '🧾'}</span>
+            <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name || `${f.kind === 'contract' ? 'Hợp đồng' : 'Hoá đơn'} ${i + 1}`)}</a>
+            <span class="muted small">${f.kind === 'contract' ? 'hợp đồng / giấy tờ' : 'hoá đơn / chứng từ'}</span>
+            <button class="btn sm" type="button" data-rm="${esc(f.id)}" aria-label="Bỏ file">✕</button></li>`)
+          .join('')}</ul>`
+      : '';
+    $$('[data-rm]', box).forEach((b) => (b.onclick = () => {
+      const f = files.find((x) => x.id === b.dataset.rm);
+      if (!f || !confirm(`Bỏ “${f.name || (f.kind === 'contract' ? 'hợp đồng' : 'hoá đơn')}” khỏi khoản này? File vẫn còn trên Drive.`)) return;
+      busy(b, async () => {
+        await C.removeCashFile(a.store, edit, f.id);
+        accDirty();
+        paintFiles();
+        toast('Đã bỏ file khỏi khoản thu chi.', 'ok');
+      });
+    }));
+  };
+  paintFiles();
   const fillKinds = (sel) => {
     const kinds = C.CASH_KINDS[flow];
     form.kind.innerHTML = accOpts(kinds, kinds.some(([k]) => k === sel) ? sel : 'inv');
@@ -1367,12 +1407,21 @@ function accSimpleTxModal(a, flow, edit = null) {
     };
   };
   const metaOf = (input = inputOf()) => C.cashDocMeta(input, { tag: tags.value, docName: form.docName.value });
+  const contractMetaOf = (input = inputOf()) => C.cashFileMeta(input, { kind: 'contract', docType: cType.value, name: cName.value }, tags.value);
+  const pathOf = (meta) => `${C.folderPath(meta).join(' / ')} / ${C.buildFileName(meta)}`;
   const renderName = () => {
     try {
-      const meta = metaOf();
-      el('fname').textContent = `${C.folderPath(meta).join(' / ')} / ${C.buildFileName(meta)}`;
+      el('fname').textContent = pathOf(metaOf());
     } catch {
       el('fname').textContent = '—';
+    }
+    const has = cpk.hasContent();
+    el('cmeta').classList.toggle('hidden', !has);
+    el('cprev').classList.toggle('hidden', !has);
+    try {
+      if (has) el('cfname').textContent = pathOf(contractMetaOf());
+    } catch {
+      el('cfname').textContent = '—';
     }
   };
   const tags = docTagPicker(el('tags'), { category: 'hop_dong_va_hoa_don', connected: !a.ctx.local, onChange: renderName });
@@ -1405,6 +1454,8 @@ function accSimpleTxModal(a, flow, edit = null) {
   form.vat.addEventListener('change', showSplit);
   form.date.addEventListener('input', showWarn);
   for (const n of ['date', 'docName', 'memo', 'party']) form[n].addEventListener('input', renderName);
+  cType.addEventListener('change', renderName);
+  cName.addEventListener('input', renderName);
   showSub();
 
   const del = $('[data-act=del]', form);
@@ -1415,6 +1466,7 @@ function accSimpleTxModal(a, flow, edit = null) {
       accDirty();
       toast('Đã xoá khoản thu chi.', 'ok');
       pk.dispose();
+      cpk.dispose();
       m.close();
       route();
     });
@@ -1434,24 +1486,33 @@ function accSimpleTxModal(a, flow, edit = null) {
       }
       const lm = accLockedMsg(book, input.date) || (v && accLockedMsg(book, v.date));
       if (lm) return toast(lm, 'error');
-      if (!edit && !pk.hasContent() && !confirm('Lưu khoản này không kèm ảnh / PDF chứng từ?')) return;
       const label = btn.textContent;
       const amount = input.amount;
       try {
-        let pdf = null;
-        if (pk.hasContent()) {
+        // Hoá đơn và hợp đồng (tuỳ chọn) → PDF → kho hồ sơ; ghi sổ xong mới gắn vào khoản (bảng cashFiles).
+        const uploads = [];
+        for (const [kind, p, meta] of [['invoice', pk, () => metaOf(input)], ['contract', cpk, () => contractMetaOf(input)]]) {
+          if (!p.hasContent()) continue;
           btn.textContent = 'Đang ghép PDF…';
-          pdf = (await pk.toPdf({ onProgress: (i, n) => (btn.textContent = `Đang ghép trang ${i}/${n}…`) })).blob;
-          btn.textContent = 'Đang lưu hồ sơ…';
-          input.docUrl = await accStoreFile(a, metaOf(input), pdf, 'pdf', { description: `Thu chi · ${flow} — ${input.memo}`, props: { ketoan_tc: input.id } });
+          const blob = (await p.toPdf({ onProgress: (i, n) => (btn.textContent = `Đang ghép trang ${i}/${n}…`) })).blob;
+          btn.textContent = kind === 'contract' ? 'Đang lưu hợp đồng…' : 'Đang lưu hồ sơ…';
+          const up = await a.ctx.drive.uploadDoc({
+            rootId: a.ctx.rootId,
+            meta: meta(),
+            pdf: blob,
+            description: `Thu chi · ${flow} — ${input.memo}${kind === 'contract' ? ' (hợp đồng / giấy tờ liên quan)' : ''}`,
+            extraAppProperties: { ketoan_tc: input.id },
+          });
+          uploads.push({ kind, url: up.webViewLink, name: up.name, docType: kind === 'contract' ? cType.value : undefined });
         }
         btn.textContent = 'Đang ghi sổ…';
         if (edit) {
           const patch = { ...input };
           delete patch.id;
-          if (!input.docUrl) delete patch.docUrl;
           await C.editCashTx(a.store, a.store.bookSync().company, edit, patch, accAccountsOf(a));
         } else await C.appendCashTx(a.ctx.acc, a.sid, book.company, input, 'web', accAccountsOf(a));
+        for (const u of uploads) await C.addCashFile(a.store, input.id, u);
+        const pdf = uploads.length > 0;
         if (input.accountId) {
           try {
             localStorage.setItem(ACC_LAST_ACCOUNT(flow), input.accountId);
@@ -1460,6 +1521,7 @@ function accSimpleTxModal(a, flow, edit = null) {
         accDirty();
         toast(edit ? `Đã lưu thay đổi (${accMoney(amount)} ₫).` : `Đã ghi khoản ${flow === 'Chi' ? 'chi' : 'thu'} ${accMoney(amount)} ₫${pdf ? ' và lưu hồ sơ' : ''}.`, 'ok');
         pk.dispose();
+        cpk.dispose();
         m.close();
         route();
       } finally {

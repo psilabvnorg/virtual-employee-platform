@@ -893,3 +893,9 @@ a.card.mfg-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg
 .acc-acct-sum { margin-bottom: 14px; }
 .acc-warn { color: var(--warn); margin: 4px 0 0; }
 .acc-warn:empty { display: none; }
+
+/* File đính kèm khoản thu chi (hoá đơn, hợp đồng…) */
+.acc-files { list-style: none; margin: 6px 0 14px; padding: 0; border: 1px solid var(--line, #e3e6ef); border-radius: 10px; }
+.acc-files li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line, #e3e6ef); }
+.acc-files li:last-child { border-bottom: 0; }
+.acc-files li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

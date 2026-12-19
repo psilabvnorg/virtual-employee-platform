@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { type DocMeta, buildFileName, folderPath, isValidYmd, labelOf, ymdToIso } from 'docvault-core';
+import { type DocMeta, buildFileName, isValidYmd, labelOf, ymdToIso } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
+import { DriveNamePreview } from '../components/DocAttach';
 import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { draftMeta, setTags, suggestedDate, useDraft } from '../lib/draft';
-import { SessionExpiredError, getStoredRoot, isSignedIn } from '../lib/drive';
+import { SessionExpiredError, isSignedIn } from '../lib/drive';
 import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 import { useTags } from '../lib/tags';
 import { uploadDocument } from '../lib/upload';
@@ -38,9 +39,6 @@ export default function Tags() {
   const suggested = suggestedDate(draft);
   const date = draft.date ?? suggested.date;
   const meta = draftMeta(draft)!;
-  const fileName = buildFileName(meta);
-  const folder = folderPath(meta).join(' / ');
-  const root = getStoredRoot();
   const online = navigator.onLine;
   const dateHint = draft.date ? '' : t(suggested.source === 'camera' ? 'date_from_camera' : suggested.source === 'exif' ? 'date_from_exif' : 'date_from_upload');
 
@@ -207,14 +205,7 @@ export default function Tags() {
           {dateHint && <span className="block text-xs text-dim mt-1">{dateHint}</span>}
         </label>
 
-        <section className="bg-surface rounded-2xl p-4 border border-fg/5">
-          <p className="text-xs text-dim uppercase tracking-wider font-semibold">{t('filename_preview')}</p>
-          <p className="text-accent font-mono text-sm break-all mt-1">{fileName}</p>
-          <p className="text-xs text-dim uppercase tracking-wider font-semibold mt-3">{t('folder_preview')}</p>
-          <p className="text-fg2 font-mono text-xs break-all mt-1">
-            {root?.name ?? 'PSI_DOCS'} / {folder}
-          </p>
-        </section>
+        <DriveNamePreview meta={meta} />
       </div>
 
       <div className="px-4 pt-3 pb-4 border-t border-fg/5">

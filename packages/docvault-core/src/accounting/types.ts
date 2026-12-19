@@ -300,6 +300,24 @@ export interface OpeningBalance {
  * Nơi tiền thật nằm: tiền mặt, tài khoản ngân hàng của công ty, hoặc tài khoản ngân hàng cá nhân (giám đốc / chủ)
  * dùng thu / chi hộ công ty. Mỗi khoản thu / chi trỏ tới đây qua trường `ledgerAccountId` của Payment / OtherTx.
  */
+/** File đính kèm một khoản thu chi (hoá đơn / chứng từ, hợp đồng / giấy tờ liên quan). */
+export interface CashFile {
+  id: string;
+  /** ID gốc của khoản thu chi (CashTxInput.id) */
+  tx: string;
+  kind: 'invoice' | 'contract';
+  /** Link Drive (webViewLink) */
+  url: string;
+  /** Tên file trên Drive */
+  name?: string;
+  /** Loại giấy tờ (hop_dong, phu_luc_hop_dong, hoa_don…) */
+  docType?: string;
+  /** ISO time */
+  addedAt?: string;
+  /** Link chứng từ cũ (docUrl / pdfUrl của bản ghi), không có bản ghi trong cashFiles */
+  legacy?: boolean;
+}
+
 export interface CashAccount {
   id: string;
   owner: 'company' | 'personal';
@@ -334,6 +352,8 @@ export interface Book {
   manualEntries: JournalEntry[];
   /** Tài khoản tiền do người dùng thêm (không gồm Tiền mặt mặc định) */
   cashAccounts?: CashAccount[];
+  /** File đính kèm khoản thu chi (sổ JSON) — xem cash-files.ts */
+  cashFiles?: CashFile[];
 }
 
 export function emptyBook(company: Partial<CompanySettings> = {}): Book {

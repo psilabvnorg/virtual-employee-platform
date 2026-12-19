@@ -10,6 +10,12 @@ import { openDB, type IDBPDatabase } from 'idb';
 import {
   type Book,
   type CashAccount,
+  type CashFile,
+  type CashFileKind,
+  addCashFile,
+  cashTxFiles,
+  cashFileMeta,
+  removeCashFile,
   type CashTxInput,
   type JsonBookSettings,
   type JsonStore,
@@ -21,6 +27,7 @@ import {
   bookExportName,
   bookWorkbook,
   cashDocMeta,
+  type DocMeta,
   cashTxRecords,
   defaultVatOf,
   exportRange,
@@ -220,14 +227,22 @@ function rememberMemo(memo: string) {
   writeJson(MEMOS_KEY, [r, ...recentMemos().filter((x) => x.toLowerCase() !== r.toLowerCase())].slice(0, 40));
 }
 
-// ---------- hàng đợi chứng từ ----------
+// ---------- hàng đợi file đính kèm (hoá đơn, hợp đồng…) ----------
+// Mỗi file một mục, khoá `<ID khoản>#<ID file>`: lưu PDF trên máy trước, có mạng thì tải lên Drive rồi thêm vào bảng
+// cashFiles của sổ (addCashFile). Mục kiểu cũ (khoá = ID khoản, không có fileKind) vẫn gửi theo cách cũ: gắn link
+// vào docUrl / pdfUrl của bản ghi.
 export interface PendingDoc {
-  /** = input.id của khoản thu chi */
   id: string;
-  /** Bảng + ID dòng chính trong sổ, và trường chứa link */
-  table: 'purchases' | 'sales' | 'others';
-  recordId: string;
-  field: 'pdfUrl' | 'docUrl';
+  /** Có: file đính kèm (cách mới). Không: chứng từ kiểu cũ */
+  fileKind?: CashFileKind;
+  fileId?: string;
+  docType?: string;
+  /** Tên file / thư mục trên Drive */
+  meta?: DocMeta;
+  /** Kiểu cũ: bảng + ID dòng chính trong sổ, và trường chứa link */
+  table?: 'purchases' | 'sales' | 'others';
+  recordId?: string;
+  field?: 'pdfUrl' | 'docUrl';
   input: Pick<CashTxInput, 'flow' | 'kind' | 'date' | 'memo' | 'party' | 'amount'>;
   tag: string;
   docName: string;
@@ -235,7 +250,9 @@ export interface PendingDoc {
   pdf: ArrayBuffer;
   /** Đã tải lên mà chưa gắn vào sổ (gửi lại không tải lần hai) */
   url?: string;
-  /** Thay chứng từ cũ (sửa khoản đã có link) */
+  /** Tên file Drive đặt khi tải lên */
+  uploadedName?: string;
+  /** Kiểu cũ: thay chứng từ cũ */
   replace?: boolean;
   createdAt: string;
   attempts: number;
@@ -253,6 +270,9 @@ function getDocsDb() {
   });
   return docsDb;
 }
+/** ID khoản thu chi của một mục trong hàng đợi */
+export const docBase = (docId: string) => docId.split('#')[0];
+export const isContractDoc = (d: Pick<PendingDoc, 'fileKind'>) => d.fileKind === 'contract';
 const docListeners = new Set<() => void>();
 const notifyDocs = () => docListeners.forEach((l) => l());
 
@@ -265,26 +285,32 @@ export async function removePendingDoc(id: string) {
   notifyDocs();
 }
 
-/** Tải một chứng từ lên kho hồ sơ rồi gắn link vào dòng sổ (đọc dòng mới nhất, chỉ đổi trường link). */
+/** Tải một file lên kho hồ sơ rồi gắn vào khoản thu chi. */
 async function sendDoc(item: PendingDoc): Promise<void> {
   const db = await getDocsDb();
   const s = await getBook();
+  const base = docBase(item.id);
   if (!item.url) {
     const root = await ensureRoot();
     const up = await getDrive().uploadDoc({
       rootId: root.id,
-      meta: cashDocMeta(item.input, { tag: item.tag, docName: item.docName }),
+      meta: item.meta ?? cashDocMeta(item.input, { tag: item.tag, docName: item.docName }),
       pdf: new Uint8Array(item.pdf),
-      description: `Thu chi · ${item.input.flow} — ${item.input.memo}`,
-      extraAppProperties: { ketoan_tc: item.id },
+      description: `Thu chi · ${item.input.flow} — ${item.input.memo}${isContractDoc(item) ? ' (hợp đồng / giấy tờ liên quan)' : ''}`,
+      extraAppProperties: { ketoan_tc: base },
     });
-    item = { ...item, url: up.webViewLink };
+    item = { ...item, url: up.webViewLink, uploadedName: up.name };
     await db.put(DOCS, item);
   }
-  await s.sync(); // lấy bản mới nhất của dòng (máy khác có thể vừa sửa)
-  const cur = s.rows(item.table).find((r) => r.id === item.recordId);
-  if (cur && (!cur[item.field] || item.replace) && cur[item.field] !== item.url) {
-    await s.transaction('Gắn chứng từ', item.input.memo, (st) => st.update('', item.table, { ...cur, [item.field]: item.url }, SOURCE));
+  await s.sync(); // lấy bản mới nhất (máy khác có thể vừa sửa / xoá)
+  if (item.fileKind) {
+    // Luôn ghi vào bảng file (kể cả khoản kế toán đã sửa ở chế độ đầy đủ); khoản đã bị xoá thì bản ghi file không hiện ở đâu
+    await addCashFile(s, base, { id: item.fileId, kind: item.fileKind, url: item.url!, name: item.uploadedName, docType: item.docType, addedAt: item.createdAt });
+  } else if (item.table && item.field) {
+    const cur = s.rows(item.table).find((r) => r.id === item.recordId);
+    if (cur && (!cur[item.field] || item.replace) && cur[item.field] !== item.url) {
+      await s.transaction('Gắn chứng từ', item.input.memo, (st) => st.update('', item.table!, { ...cur, [item.field!]: item.url }, SOURCE));
+    }
   }
   await db.delete(DOCS, item.id);
 }
@@ -331,43 +357,53 @@ export function usePendingDocs(): PendingDoc[] {
 }
 
 // ---------- ghi khoản thu / chi ----------
+/** File chọn trên màn nhập: hoá đơn / chứng từ, hoặc hợp đồng / giấy tờ liên quan (lưu như "Lưu tài liệu"). */
+export interface NewCashFile {
+  kind: CashFileKind;
+  pdf: Blob;
+  /** Hợp đồng: hop_dong, phu_luc_hop_dong, co_cq, khac… */
+  docType?: string;
+  /** Tên gợi nhớ; trống thì dùng nội dung khoản thu chi */
+  name?: string;
+}
+
 export interface CashEntry extends Omit<CashTxInput, 'id' | 'docUrl'> {
   tag: string;
-  docName: string;
-  pdf: Blob | null;
+  /** File đính kèm (tuỳ chọn) */
+  files: NewCashFile[];
 }
 
 /**
- * Lưu khoản thu / chi: ghi vào sổ trên máy ngay (một commit), chứng từ vào hàng đợi; có mạng thì gửi luôn.
- * 'synced': sổ và chứng từ đều đã lên Drive. 'queued': đã lưu trên máy, sẽ tự gửi.
+ * Lưu khoản thu / chi: ghi vào sổ trên máy ngay (một commit), file đính kèm vào hàng đợi; có mạng thì gửi luôn.
+ * 'synced': sổ và file đều đã lên Drive. 'queued': đã lưu trên máy, sẽ tự gửi.
  */
 export async function recordCash(entry: CashEntry): Promise<'synced' | 'queued'> {
-  const { tag, docName, pdf, ...rest } = entry;
+  const { tag, files, ...rest } = entry;
   const s = await getBook();
   const company = s.bookSync().company;
   const input: CashTxInput = { ...rest, id: randomId(), memo: rest.memo.trim(), party: rest.party?.trim() || undefined };
   const accounts = s.bookSync().cashAccounts ?? [];
-  const r = await s.transaction(`${input.flow === 'Thu' ? 'Thu' : 'Chi'} tiền`, input.memo, (st) => appendCashTx(st, '', company, input, SOURCE, accounts));
+  await s.transaction(`${input.flow === 'Thu' ? 'Thu' : 'Chi'} tiền`, input.memo, (st) => appendCashTx(st, '', company, input, SOURCE, accounts));
   rememberMemo(entry.memo);
   if (input.accountId) rememberAccount(input.flow, input.accountId);
-  if (pdf) await queueDoc(input, r.mainId, { tag, docName, pdf });
-  return finish(s, input.id, !!pdf);
+  for (const f of files) await queueFile(input, f, tag);
+  return finish(s, input.id, files.length > 0);
 }
 
-async function queueDoc(input: CashTxInput, mainId: string, o: { tag: string; docName: string; pdf: Blob; replace?: boolean }) {
-  const isInv = input.kind === 'inv';
+async function queueFile(input: CashTxInput, f: NewCashFile, tag: string) {
+  const fileId = randomId('cf_');
   const item: PendingDoc = {
-    id: input.id,
-    table: isInv ? (input.flow === 'Chi' ? 'purchases' : 'sales') : 'others',
-    recordId: mainId,
-    field: isInv ? 'pdfUrl' : 'docUrl',
+    id: `${input.id}#${fileId}`,
+    fileKind: f.kind,
+    fileId,
+    docType: f.kind === 'contract' ? f.docType || 'hop_dong' : undefined,
+    meta: cashFileMeta(input, f, tag),
     input: { flow: input.flow, kind: input.kind, date: input.date, memo: input.memo, party: input.party, amount: input.amount },
-    tag: o.tag,
-    docName: o.docName,
-    pdf: await o.pdf.arrayBuffer(),
+    tag,
+    docName: f.name ?? '',
+    pdf: await f.pdf.arrayBuffer(),
     createdAt: new Date().toISOString(),
     attempts: 0,
-    replace: o.replace || undefined,
   };
   await (await getDocsDb()).put(DOCS, item);
   notifyDocs();
@@ -377,7 +413,7 @@ async function finish(s: JsonStore, id: string, pdf: boolean): Promise<'synced' 
   if (!online()) return 'queued';
   const st = await s.sync();
   if (pdf) await drainDocs().catch(() => 0);
-  const docsLeft = pdf ? (await listPendingDocs()).some((d) => d.id === id) : false;
+  const docsLeft = pdf ? (await listPendingDocs()).some((d) => docBase(d.id) === id) : false;
   return st.pending === 0 && st.phase !== 'error' && !docsLeft ? 'synced' : 'queued';
 }
 
@@ -387,10 +423,10 @@ export const lastAccount = (flow: string): string | null => localStorage.getItem
 const rememberAccount = (flow: string, id: string) => localStorage.setItem(LAST_ACCOUNT_KEY(flow), id);
 
 /**
- * Sửa khoản thu / chi (một commit trên máy, đồng bộ khi có mạng). `pdf` = chứng từ mới thay chứng từ cũ.
- * Chứng từ đang chờ gửi của khoản này được trỏ sang dòng mới nếu đổi loại.
+ * Sửa khoản thu / chi (một commit trên máy, đồng bộ khi có mạng). `files` = file thêm vào khoản (không thay file cũ —
+ * xoá file cũ bằng removeCashTxFile). Chứng từ kiểu cũ đang chờ gửi được trỏ sang dòng mới nếu đổi loại.
  */
-export async function editCash(base: string, patch: Partial<CashTxInput>, doc?: { tag: string; docName: string; pdf: Blob | null }): Promise<'synced' | 'queued'> {
+export async function editCash(base: string, patch: Partial<CashTxInput>, tag: string, files: NewCashFile[] = []): Promise<'synced' | 'queued'> {
   const s = await getBook();
   const b = s.bookSync();
   const r = await editCashTx(s, b.company, base, { ...patch, memo: patch.memo?.trim(), party: patch.party?.trim() || undefined }, b.cashAccounts ?? []);
@@ -398,19 +434,32 @@ export async function editCash(base: string, patch: Partial<CashTxInput>, doc?: 
   const input: CashTxInput = { ...(patch as CashTxInput), id: base };
   const db = await getDocsDb();
   const waiting = (await db.get(DOCS, base)) as PendingDoc | undefined;
-  if (doc?.pdf) await queueDoc(input, r.mainId, { ...doc, pdf: doc.pdf, replace: true });
-  else if (waiting) {
+  if (waiting && !waiting.fileKind) {
     const isInv = input.kind === 'inv';
     await db.put(DOCS, { ...waiting, table: isInv ? (input.flow === 'Chi' ? 'purchases' : 'sales') : 'others', recordId: r.mainId, field: isInv ? 'pdfUrl' : 'docUrl' } satisfies PendingDoc);
     notifyDocs();
   }
-  return finish(s, base, !!doc?.pdf || !!waiting);
+  for (const f of files) await queueFile(input, f, tag);
+  return finish(s, base, files.length > 0 || !!waiting);
+}
+
+/** File của một khoản: đã có trong sổ (gồm link cũ) + đang chờ gửi trên máy này. */
+export function txFilesOf(s: JsonStore | null, base: string, pending: PendingDoc[]): { files: CashFile[]; waiting: PendingDoc[] } {
+  return { files: s ? cashTxFiles(s, base) : [], waiting: pending.filter((d) => docBase(d.id) === base) };
+}
+
+/** Bỏ một file khỏi khoản (file trên Drive giữ nguyên). Đang chờ gửi thì bỏ khỏi hàng đợi. */
+export async function removeCashTxFile(base: string, fileId: string, pendingId?: string): Promise<void> {
+  if (pendingId) return removePendingDoc(pendingId);
+  const s = await getBook();
+  await removeCashFile(s, base, fileId);
+  if (online()) void s.sync();
 }
 
 export async function deleteCash(base: string): Promise<void> {
   const s = await getBook();
   await deleteCashTx(s, s.bookSync().company, base);
-  await removePendingDoc(base).catch(() => undefined);
+  for (const d of await listPendingDocs()) if (docBase(d.id) === base) await removePendingDoc(d.id).catch(() => undefined);
   if (online()) void s.sync();
 }
 

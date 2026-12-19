@@ -16,7 +16,8 @@ import { rulesFor } from './rules.ts';
 import { type AccountingClient, type AccountingSettings, invoiceRow, newId, TABLES } from './sheets.ts';
 import type { AccountingStore } from './store.ts';
 import { transactionLog, type TxLogRow } from './txlog.ts';
-import { type Book, type CashAccount, type CompanySettings, DEFAULT_VAT_RATE, defaultCompany, type Invoice, type OtherTx, type VatRate } from './types.ts';
+import { type Book, type CashAccount, type CashFile, type CompanySettings, DEFAULT_VAT_RATE, defaultCompany, type Invoice, type OtherTx, type VatRate } from './types.ts';
+import { cashFilesByTx, removeCashFilesOf } from './cash-files.ts';
 
 export const CASHBOOK_FILE_NAME = 'So_thu_chi';
 export const CASHBOOK_SAMPLE_NAME = 'Công ty mẫu (sửa ở Thiết lập)';
@@ -199,6 +200,8 @@ export interface CashJournalRow extends TxLogRow {
   accountId?: string;
   /** ID gốc nếu sửa / xoá được ở chế độ đơn giản (task6.md 2.1) */
   base?: string;
+  /** File đính kèm (hoá đơn trước, hợp đồng sau) — chỉ khoản có `base` */
+  files?: CashFile[];
 }
 
 /**
@@ -239,6 +242,14 @@ export function cashJournal(book: Book): CashJournalRow[] {
       const s = src.get(`${r.sourceTab}/${r.sourceId}`);
       out.push({ ...r, flow: r.flow, accountId: s ? accountIdOf(s, known) : '', base: baseOf(r) });
     }
+  }
+  // File đính kèm (hoá đơn, hợp đồng…) của từng khoản: link cũ trên bản ghi + bảng cashFiles
+  const links = new Map<string, string | undefined>();
+  for (const r of out) if (r.base) links.set(r.base, r.docUrl);
+  const files = cashFilesByTx(book, links);
+  for (const r of out) {
+    const f = r.base ? files.get(r.base) : undefined;
+    if (f) r.files = f;
   }
   return out.reverse();
 }
@@ -293,7 +304,7 @@ export function cashTxWarnings(input: Pick<CashTxInput, 'flow' | 'kind' | 'amoun
 }
 
 export interface CashStore extends Pick<AccountingStore, 'append' | 'update' | 'remove'> {
-  rows(t: 'purchases' | 'sales' | 'payments' | 'others' | 'cashAccounts'): Record<string, unknown>[];
+  rows(t: 'purchases' | 'sales' | 'payments' | 'others' | 'cashAccounts' | 'cashFiles'): Record<string, unknown>[];
   transaction<T>(action: string, detail: string, fn: () => T | Promise<T>): Promise<T>;
 }
 
@@ -541,6 +552,7 @@ export async function deleteCashTx(store: CashStore, company: CompanySettings, b
   assertOpen(company, cur.input.date);
   await store.transaction('Xoá khoản thu/chi', `${cur.input.memo}: ${formatVnd(cur.input.amount)}`, async () => {
     for (const old of cur.records) await store.remove('', old.t, (v) => str(v.id) === str(old.data.id));
+    await removeCashFilesOf(store, base);
   });
 }
 

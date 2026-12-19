@@ -27,6 +27,12 @@ export const STORE_TABLES = [
   'reports',
   /** Tài khoản tiền: tiền mặt / ngân hàng công ty / ngân hàng cá nhân (task6.md §3) */
   'cashAccounts',
+  /**
+   * File đính kèm khoản thu chi (hoá đơn, hợp đồng…): mỗi file một bản ghi {id, tx, kind, url, name…} → hai máy thêm /
+   * xoá file của cùng một khoản không đè nhau. Link chứng từ cũ (docUrl / pdfUrl) vẫn là file hoá đơn đầu tiên.
+   * Máy bản cũ không biết bảng này: vẫn giữ và đồng bộ bản ghi, chỉ không hiện.
+   */
+  'cashFiles',
 ] as const;
 export type StoreTable = (typeof STORE_TABLES)[number];
 
