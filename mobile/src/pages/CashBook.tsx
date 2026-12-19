@@ -55,7 +55,7 @@ export default function CashBook() {
   const location = useLocation();
   const { store, book, status, error: openError } = useBook();
   const [error, setError] = useState('');
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(true); // mặc định xem Tất cả (không lọc tháng này)
   // Lọc theo tài khoản (task6.md §4): 'all' = tổng, '' = ngân hàng chưa gán
   const [acct, setAcct] = useState<string>('all');
   const [busy, setBusy] = useState('');
