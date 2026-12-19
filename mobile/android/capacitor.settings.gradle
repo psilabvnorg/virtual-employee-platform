@@ -19,3 +19,6 @@ project(':capacitor-share').projectDir = new File('../../node_modules/@capacitor
 
 include ':capgo-capacitor-document-scanner'
 project(':capgo-capacitor-document-scanner').projectDir = new File('../../node_modules/@capgo/capacitor-document-scanner/android')
+
+include ':capacitor-native-ocr'
+project(':capacitor-native-ocr').projectDir = new File('../../packages/capacitor-native-ocr/android')

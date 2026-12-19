@@ -41,7 +41,7 @@ function PagePreview({ page, index, onClose }: { page: PageItem; index: number; 
         <img src={page.url} alt="" className="w-full rounded-2xl object-contain max-h-[60vh] bg-surface" style={{ rotate: `${page.rotate}deg` }} />
         <button
           type="button"
-          onClick={() => scan(page.blob)}
+          onClick={() => scan(page.blob, page.rotate)}
           disabled={scanning}
           className="mt-4 w-full min-h-[52px] bg-blue-600 text-white font-bold rounded-2xl active:opacity-80 disabled:opacity-50 flex items-center justify-center gap-2"
         >
@@ -51,7 +51,7 @@ function PagePreview({ page, index, onClose }: { page: PageItem; index: number; 
         {text && (
           <div className="mt-3 bg-surface rounded-2xl p-4">
             <p className="text-xs text-blue-400 uppercase tracking-wider font-semibold mb-2">{t('extracted_text')}</p>
-            <pre className="text-fg text-sm whitespace-pre-wrap font-mono leading-relaxed select-text">{text}</pre>
+            <pre className="text-fg text-sm whitespace-pre-wrap leading-relaxed select-text">{text}</pre>
           </div>
         )}
       </div>

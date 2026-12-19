@@ -17,7 +17,8 @@ let package = Package(
         .package(name: "CapacitorCamera", path: "../../../../node_modules/@capacitor/camera"),
         .package(name: "CapacitorFilesystem", path: "../../../../node_modules/@capacitor/filesystem"),
         .package(name: "CapacitorShare", path: "../../../../node_modules/@capacitor/share"),
-        .package(name: "CapgoCapacitorDocumentScanner", path: "../../../../node_modules/@capgo/capacitor-document-scanner")
+        .package(name: "CapgoCapacitorDocumentScanner", path: "../../../../node_modules/@capgo/capacitor-document-scanner"),
+        .package(name: "CapacitorNativeOcr", path: "../../../../packages/capacitor-native-ocr")
     ],
     targets: [
         .target(
@@ -30,7 +31,8 @@ let package = Package(
                 .product(name: "CapacitorCamera", package: "CapacitorCamera"),
                 .product(name: "CapacitorFilesystem", package: "CapacitorFilesystem"),
                 .product(name: "CapacitorShare", package: "CapacitorShare"),
-                .product(name: "CapgoCapacitorDocumentScanner", package: "CapgoCapacitorDocumentScanner")
+                .product(name: "CapgoCapacitorDocumentScanner", package: "CapgoCapacitorDocumentScanner"),
+                .product(name: "CapacitorNativeOcr", package: "CapacitorNativeOcr")
             ]
         )
     ]

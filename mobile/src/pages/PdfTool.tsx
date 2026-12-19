@@ -346,6 +346,18 @@ export default function PdfTool() {
               </span>
               <span className="text-2xl text-faint" aria-hidden="true">›</span>
             </button>
+            <button
+              type="button"
+              onClick={() => navigate('/ocr')}
+              className="w-full min-h-[68px] rounded-3xl px-4 flex items-center gap-3 text-left bg-card/70 text-fg border border-dashed border-accent/40 active:scale-[0.98] transition-transform"
+            >
+              <span className="w-11 h-11 shrink-0 rounded-xl grid place-items-center bg-accent/10 text-accent text-xl" aria-hidden="true">🔍</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[15px] font-bold">{t('ocr_entry')}</span>
+                <span className="block text-xs text-dim">{t('ocr_entry_sub')}</span>
+              </span>
+              <span className="text-2xl text-faint" aria-hidden="true">›</span>
+            </button>
           </>
         ) : (
           <>
@@ -384,6 +396,14 @@ export default function PdfTool() {
                 </li>
               ))}
             </ol>
+
+            <button
+              type="button"
+              onClick={() => navigate('/ocr', { state: { pages: pages.map((p) => ({ blob: p.blob, rotate: p.rotate })) } })}
+              className="w-full min-h-[48px] rounded-2xl bg-card text-accent border border-accent/40 text-sm font-semibold active:scale-[0.98] transition-transform"
+            >
+              🔍 {t('ocr_from_pages', { count: n })}
+            </button>
 
             <label className="block">
               <span className="text-xs text-dim uppercase tracking-wider font-semibold">{t('pdf_name')}</span>
