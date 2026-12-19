@@ -154,7 +154,6 @@ export default function TransactionNew() {
               onChange={(e) => setAmount(formatVndInput(e.target.value))}
               inputMode="numeric"
               placeholder="0"
-              autoFocus
             />
             <span className="absolute right-4 top-1/2 -translate-y-1/2 text-dim">đ</span>
           </div>

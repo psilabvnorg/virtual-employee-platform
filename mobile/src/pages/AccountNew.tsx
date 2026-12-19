@@ -42,7 +42,7 @@ export default function AccountNew() {
       <div className="flex-1 px-4 pt-4 space-y-5">
         <label className="block">
           <span className="block text-sm text-dim mb-1.5">{t('account_name')}</span>
-          <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('account_name_ph')} maxLength={90} autoFocus enterKeyHint="next" />
+          <input className={field} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('account_name_ph')} maxLength={90} enterKeyHint="next" />
         </label>
         <label className="block">
           <span className="block text-sm text-dim mb-1.5">{t('opening_balance')}</span>
