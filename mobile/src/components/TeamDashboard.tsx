@@ -4,6 +4,9 @@ import { type JsonStore, type Member, formatVnd, teamDashboard, teamPeriod, toda
 
 type Period = 'month' | 'prev' | 'year' | 'all';
 const PERIODS: Period[] = ['month', 'prev', 'year', 'all'];
+/** Hoạt động gần đây: mặc định chỉ vài dòng mới nhất, bấm để xem hết */
+const RECENT_SHOWN = 3;
+const RECENT_MAX = 50;
 
 const fmtAt = (iso: string) => {
   const d = new Date(iso);
@@ -14,7 +17,8 @@ const fmtAt = (iso: string) => {
 export function TeamDashboard({ store, members, version }: { store: JsonStore | null; members: Member[]; version: unknown }) {
   const { t } = useTranslation();
   const [period, setPeriod] = useState<Period>('month');
-  const d = useMemo(() => (store ? teamDashboard(store, { ...teamPeriod(period, todayVn()), recent: 10 }) : null), [store, period, version]);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const d = useMemo(() => (store ? teamDashboard(store, { ...teamPeriod(period, todayVn()), recent: recentOpen ? RECENT_MAX : RECENT_SHOWN }) : null), [store, period, version, recentOpen]);
   if (!store || !d) return <p className="text-dim text-xs">{t('team_dash_no_book')}</p>;
 
   const stats = new Map(d.users.map((u) => [u.user, u]));
@@ -107,6 +111,11 @@ export function TeamDashboard({ store, members, version }: { store: JsonStore | 
           </ul>
         ) : (
           <p className="text-dim text-xs">{t('team_dash_no_activity')}</p>
+        )}
+        {d.recentTotal > RECENT_SHOWN && (
+          <button type="button" onClick={() => setRecentOpen((o) => !o)} className="w-full min-h-[40px] mt-1 rounded-xl border border-muted text-fg2 text-xs font-semibold active:opacity-70">
+            {recentOpen ? t('team_dash_less') : t('team_dash_more', { n: Math.min(d.recentTotal, RECENT_MAX) - RECENT_SHOWN })}
+          </button>
         )}
       </div>
     </div>

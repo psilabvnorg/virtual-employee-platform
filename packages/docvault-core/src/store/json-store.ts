@@ -309,9 +309,9 @@ export class JsonStore {
   authorOf(t: StoreTable, id: string): string {
     return this.state.records.get(recKey(t, id))?.by ?? '';
   }
-  /** Nhật ký sổ (không chờ lần ghi đang gom) — cho dashboard. */
-  logSync(): LogRow[] {
-    return [...this.logRows];
+  /** Nhật ký sổ (không chờ lần ghi đang gom) — cho dashboard; chỉ đọc, không sao chép. */
+  logSync(): readonly LogRow[] {
+    return this.logRows;
   }
   /** Bản ghi của một bảng (dạng dòng, gồm cả trường demo / _c). */
   rows(t: StoreTable): Rec[] {

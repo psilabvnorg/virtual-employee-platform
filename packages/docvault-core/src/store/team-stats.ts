@@ -28,15 +28,17 @@ export interface TeamUserStat {
 
 export interface TeamDashboard {
   users: TeamUserStat[];
-  /** Hoạt động gần đây trong kỳ, mới nhất trước */
+  /** Hoạt động gần đây trong kỳ, mới nhất trước — chỉ `opt.recent` dòng (mặc định 3) */
   recent: LogRow[];
+  /** Tổng số hoạt động trong kỳ (để hiện "Xem thêm n") */
+  recentTotal: number;
   total: { entries: number; thu: number; chi: number };
 }
 
 export interface TeamSource {
   bookSync(): Book;
   authorOf(t: StoreTable, id: string): string;
-  logSync(): LogRow[];
+  logSync(): readonly LogRow[];
 }
 
 const TABLE_OF_TAB: Record<string, StoreTable> = Object.fromEntries(Object.entries(TAB).map(([k, v]) => [v, k as StoreTable]));
@@ -71,24 +73,29 @@ export function teamDashboard(src: TeamSource, opt: { from?: string; to?: string
     if (!s.lastEntry || r.date > s.lastEntry) s.lastEntry = r.date;
   }
 
-  const log = src.logSync().filter((l) => l.at);
+  // Chỉ giữ `limit` dòng mới nhất (chèn vào mảng nhỏ đã sắp) — không sắp xếp / sao chép cả nhật ký.
+  const limit = Math.max(0, opt.recent ?? 3);
   const recent: LogRow[] = [];
-  for (const l of log) {
-    const u = userKey(l.user);
-    const s = stat(u);
+  let recentTotal = 0;
+  for (const l of src.logSync()) {
+    if (!l.at) continue;
+    const s = stat(userKey(l.user));
     if (!s.lastAt || l.at > s.lastAt) s.lastAt = l.at;
-    if (inRange(ymdOfIso(l.at))) {
-      s.actions++;
-      recent.push(l);
-    }
+    if (!inRange(ymdOfIso(l.at))) continue;
+    s.actions++;
+    recentTotal++;
+    if (!limit || (recent.length === limit && l.at <= recent[limit - 1].at)) continue;
+    let i = recent.length;
+    while (i > 0 && recent[i - 1].at < l.at) i--;
+    recent.splice(i, 0, l);
+    if (recent.length > limit) recent.pop();
   }
-  recent.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 
   // người có hoạt động / khoản nhập; '' (không rõ) cuối cùng
   const users = [...by.values()]
     .filter((s) => s.entries || s.actions || s.user)
     .sort((a, b) => (a.user === '' ? 1 : 0) - (b.user === '' ? 1 : 0) || b.entries - a.entries || b.actions - a.actions || a.user.localeCompare(b.user));
-  return { users, recent: recent.slice(0, opt.recent ?? 20), total };
+  return { users, recent, recentTotal, total };
 }
 
 /** Kỳ thường dùng của dashboard (theo ngày hôm nay yyyymmdd). */

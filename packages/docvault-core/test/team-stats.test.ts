@@ -36,6 +36,10 @@ test('mỗi người nhập bao nhiêu khoản, thu / chi; đồng bộ qua máy
   assert.deepEqual(d.total, { entries: 3, thu: 5_000_000, chi: 1_400_000 });
   assert.equal(d.users[0].user, 'nv1@gmail.com', 'nhiều khoản nhất đứng đầu');
   assert.ok(d.recent.length >= 3 && d.recent.every((l, i) => i === 0 || d.recent[i - 1].at >= l.at), 'hoạt động mới nhất trước');
+  const one = teamDashboard(chu, { ...dec, recent: 1 });
+  assert.equal(one.recent.length, 1);
+  assert.equal(one.recentTotal, d.recentTotal);
+  assert.deepEqual(one.recent[0], d.recent[0], 'chỉ lấy dòng mới nhất');
   assert.equal(teamDashboard(chu, teamPeriod('all', '20261219')).users.find((x) => x.user === 'nv1@gmail.com')!.entries, 3);
 
   // chủ sửa khoản của nhân viên → người ghi cuối là chủ

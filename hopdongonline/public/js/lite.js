@@ -305,11 +305,14 @@ const LITE_DASH_PERIODS = [
   ['year', 'Năm nay'],
   ['all', 'Tất cả'],
 ];
-const liteDash = { period: 'month' };
+// recentOpen: mở hết danh sách hoạt động (mặc định chỉ 3 dòng mới nhất cho gọn)
+const LITE_DASH_RECENT = 3;
+const LITE_DASH_RECENT_MAX = 50;
+const liteDash = { period: 'month', recentOpen: false };
 function liteTeamDashHtml(store, members) {
   const C = DocVault;
   const L = C.MEMBER_ROLE_LABEL;
-  const d = C.teamDashboard(store, { ...C.teamPeriod(liteDash.period, accToday()), recent: 12 });
+  const d = C.teamDashboard(store, { ...C.teamPeriod(liteDash.period, accToday()), recent: liteDash.recentOpen ? LITE_DASH_RECENT_MAX : LITE_DASH_RECENT });
   const stats = new Map(d.users.map((u) => [u.user, u]));
   const rows = members.map((m) => ({ email: m.email, name: m.name, role: L[m.role], s: stats.get(m.email) }));
   const known = new Set(members.map((m) => m.email));
@@ -348,7 +351,8 @@ function liteTeamDashHtml(store, members) {
       d.recent.length
         ? `<div class="table-wrap"><table class="t" data-el="dash-recent"><tbody>${d.recent
             .map((l) => `<tr><td class="nowrap small">${esc(fmtDateTime(l.at))}</td><td class="small"><b>${esc(nameOf(l.user))}</b></td><td><b>${esc(l.action)}</b> <span class="small muted">${esc(l.detail)}</span></td></tr>`)
-            .join('')}</tbody></table></div>`
+            .join('')}</tbody></table></div>
+          ${d.recentTotal > LITE_DASH_RECENT ? `<button class="btn sm" type="button" data-act="dash-more" style="margin-top:6px">${liteDash.recentOpen ? 'Thu gọn' : `Xem thêm ${Math.min(d.recentTotal, LITE_DASH_RECENT_MAX) - LITE_DASH_RECENT} hoạt động`}</button>` : ''}`
         : '<p class="small muted">Chưa có hoạt động trong kỳ này.</p>'
     }`;
 }
@@ -376,6 +380,11 @@ async function renderLiteTeamDash(box, members) {
     box.innerHTML = liteTeamDashHtml(store, members);
     $('[data-el=dash-period]', box).onchange = (e) => {
       liteDash.period = e.target.value;
+      paint();
+    };
+    const more = $('[data-act=dash-more]', box);
+    if (more) more.onclick = () => {
+      liteDash.recentOpen = !liteDash.recentOpen;
       paint();
     };
   };
