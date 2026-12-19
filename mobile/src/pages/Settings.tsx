@@ -80,6 +80,7 @@ export default function Settings() {
     (u) => {
       setUser(u);
       setError('');
+      team.reload();
     },
     (msg) => msg !== 'browser_closed' && setError(msg),
   );
@@ -231,7 +232,7 @@ export default function Settings() {
           )}
         </section>
 
-        {user && <TeamSection team={team} pendingCommits={status?.pending ?? 0} store={store} book={book} />}
+        {user && <TeamSection team={team} pendingCommits={status?.pending ?? 0} store={store} book={book} onLogin={() => login()} />}
 
         {user && (
           <section>

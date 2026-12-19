@@ -411,7 +411,23 @@ async function renderLiteTeam(box, d) {
     [access, shared] = await Promise.all([C.rootAccess(ctx.drive, ctx.rootId), C.sharedRoots(ctx.drive).catch((e) => (console.warn('[sổ công ty] không đọc được thư mục được chia sẻ', e), []))]);
     if (access.canShare) members = await C.listMembers(ctx.drive, ctx.rootId);
   } catch (err) {
-    box.innerHTML = `<h2>Nhân viên & phân quyền</h2><div class="banner warn small">${esc(err.message || String(err))}</div>`;
+    // Token Google trên trình duyệt sống ~1 giờ: hết hạn thì thẻ Drive vẫn "Đã kết nối" nhưng không gọi được Drive
+    // (không tự mở cửa sổ Google khi chưa bấm gì) → nút đăng nhập lại ngay tại đây.
+    const tok = liteTokenGet();
+    const expired = !tok || tok.exp < Date.now() + 60_000 || (err && err.status === 401);
+    box.innerHTML = `<h2>Nhân viên & phân quyền</h2>${
+      expired
+        ? `<div class="banner warn small">Phiên đăng nhập Google đã hết hạn. Đăng nhập lại để quản lý nhân viên và phân quyền.</div>
+      <div class="actions"><button class="btn primary" type="button" data-act="relogin">Đăng nhập lại Google</button></div>`
+        : `<div class="banner warn small">${esc(err.message || String(err))}</div><div class="actions"><button class="btn sm" type="button" data-act="team-retry">Thử lại</button></div>`
+    }`;
+    const re = $('[data-act=relogin]', box);
+    if (re) re.onclick = () => busy(re, async () => {
+      await dvSession(true);
+      renderLiteTeam(box, d);
+    });
+    const retry = $('[data-act=team-retry]', box);
+    if (retry) retry.onclick = () => renderLiteTeam(box, d);
     return;
   }
   const L = C.MEMBER_ROLE_LABEL;

@@ -131,6 +131,19 @@ try {
   await waitText('là của bạn', team);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hdo-lite-root')).id), rootId);
 
+  // 7. token Google hết hạn (~1 giờ) mà thẻ Drive vẫn "Đã kết nối": thẻ phân quyền có nút Đăng nhập lại (không báo lỗi trơn)
+  await page.evaluate(() => localStorage.setItem('hdo-lite-token', JSON.stringify({ token: 'good', exp: Date.now() - 1000 })));
+  await page.reload();
+  await waitText('Phiên đăng nhập Google đã hết hạn', team);
+  assert.ok(await page.$(`${team} [data-act=relogin]`));
+  assert.match(await page.$eval('[data-el=drive]', (e) => e.innerText), /Đã kết nối/);
+  // đăng nhập lại (ở tab khác) → trang tự vẽ lại, thẻ phân quyền hiện lại
+  await page.evaluate(() => {
+    localStorage.setItem('hdo-lite-token', JSON.stringify({ token: 'good', exp: Date.now() + 3600e3 }));
+    liteAfterLogin();
+  });
+  await waitText('là của bạn', team);
+
   assert.deepEqual(errors, []);
   console.log('acc team web: OK');
 } finally {

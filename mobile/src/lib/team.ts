@@ -14,7 +14,8 @@ import {
   setMemberRole,
   sharedRoots,
 } from 'docvault-core';
-import { type RootFolder, createRoot, ensureRoot, getDrive, getStoredRoot, isSignedIn, storeRoot } from './drive';
+import { DriveError } from 'docvault-core';
+import { NotSignedInError, type RootFolder, SessionExpiredError, createRoot, ensureRoot, getDrive, getStoredRoot, isSignedIn, storeRoot } from './drive';
 import { clearFolderCache } from './upload';
 import { getSettings, listPendingDocs } from './cashbook';
 
@@ -27,20 +28,27 @@ export interface TeamView {
   shared: SharedRoot[];
   loading: boolean;
   error: string;
+  /** Phiên Google hết hạn / chưa đăng nhập: hiện nút đăng nhập lại thay cho lỗi */
+  needsLogin: boolean;
   reload: () => void;
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const isLoginError = (e: unknown) => e instanceof SessionExpiredError || e instanceof NotSignedInError || (e instanceof DriveError && e.status === 401);
 
 /** Thư mục đang dùng, quyền của mình, thành viên (nếu là chủ), sổ công ty khác chia sẻ cho mình. */
 export function useTeam(enabled: boolean): TeamView {
-  const [state, setState] = useState<Omit<TeamView, 'reload'>>({ root: getStoredRoot(), access: null, members: [], shared: [], loading: false, error: '' });
+  const [state, setState] = useState<Omit<TeamView, 'reload'>>({ root: getStoredRoot(), access: null, members: [], shared: [], loading: false, error: '', needsLogin: false });
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => {
-    if (!enabled || !isSignedIn() || !navigator.onLine) return;
+    if (!enabled || !navigator.onLine) return;
+    if (!isSignedIn()) {
+      setState((s) => ({ ...s, loading: false, error: '', needsLogin: true }));
+      return;
+    }
     let alive = true;
-    setState((s) => ({ ...s, loading: true, error: '' }));
+    setState((s) => ({ ...s, loading: true, error: '', needsLogin: false }));
     (async () => {
       const drive = getDrive();
       const root = await ensureRoot();
@@ -48,8 +56,8 @@ export function useTeam(enabled: boolean): TeamView {
       const members = access.canShare ? await listMembers(drive, root.id) : [];
       return { root, access, shared: shared.filter((r) => r.id !== root.id), members };
     })()
-      .then((v) => alive && setState({ ...v, loading: false, error: '' }))
-      .catch((e) => alive && setState((s) => ({ ...s, loading: false, error: msg(e) })));
+      .then((v) => alive && setState({ ...v, loading: false, error: '', needsLogin: false }))
+      .catch((e) => alive && setState((s) => ({ ...s, loading: false, error: isLoginError(e) ? '' : msg(e), needsLogin: isLoginError(e) })));
     return () => {
       alive = false;
     };

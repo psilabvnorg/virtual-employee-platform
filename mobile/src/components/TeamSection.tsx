@@ -15,9 +15,21 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * Chủ: mời Gmail nhân viên (Nhập liệu / Chỉ xem), đổi quyền, thu hồi. Nhân viên: thấy đang dùng sổ của ai, về thư mục của mình.
  * Ai cũng thấy "Sổ công ty được chia sẻ cho bạn" để chuyển sang.
  */
-export function TeamSection({ team, pendingCommits, store, book }: { team: TeamView; pendingCommits: number; store: JsonStore | null; book: Book | null }) {
+export function TeamSection({
+  team,
+  pendingCommits,
+  store,
+  book,
+  onLogin,
+}: {
+  team: TeamView;
+  pendingCommits: number;
+  store: JsonStore | null;
+  book: Book | null;
+  onLogin: () => void;
+}) {
   const { t } = useTranslation();
-  const { root, access, members, shared, loading, error, reload } = team;
+  const { root, access, members, shared, loading, error, needsLogin, reload } = team;
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('writer');
   const [busy, setBusy] = useState('');
@@ -56,10 +68,22 @@ export function TeamSection({ team, pendingCommits, store, book }: { team: TeamV
       <div className="bg-surface rounded-2xl p-4 space-y-3">
         {!online ? (
           <p className="text-dim text-xs">{t('team_offline')}</p>
+        ) : needsLogin ? (
+          <>
+            <p className="text-amber-300 text-xs leading-relaxed">{t('team_session_expired')}</p>
+            <button type="button" onClick={onLogin} className="w-full min-h-[48px] rounded-xl bg-accent text-on-accent text-sm font-semibold active:opacity-80">
+              {t('sign_in_google')}
+            </button>
+          </>
         ) : loading && !access ? (
           <p className="text-dim text-xs">{t('loading')}</p>
         ) : error ? (
-          <p className="text-red-400 text-xs break-words">{error}</p>
+          <>
+            <p className="text-red-400 text-xs break-words">{error}</p>
+            <button type="button" onClick={reload} className="w-full min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70">
+              {t('try_again')}
+            </button>
+          </>
         ) : access?.owner ? (
           <>
             <p className="text-fg font-semibold">{t('team_dash_title')}</p>
