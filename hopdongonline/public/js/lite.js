@@ -15,7 +15,7 @@
 
 const LITE_MSG = 'Tính năng này cần máy chủ có database — sắp có. Bản hiện tại chỉ soạn hợp đồng từ mẫu, xuất PDF và lưu tài liệu lên Google Drive.';
 const LITE_PROFILE_KEY = 'hdo-lite-profile';
-const LITE_TOKEN_KEY = 'hdo-lite-token'; // sessionStorage: access token ~1 giờ
+const LITE_TOKEN_KEY = 'hdo-lite-token'; // localStorage (dùng chung mọi tab, còn sau khi mở lại trình duyệt): access token ~1 giờ
 const LITE_ROOT_KEY = 'hdo-lite-root';
 const LITE_CONNECTED_KEY = 'hdo-lite-drive';
 // OAuth Client ID (loại Web application) ghi sẵn trong public/js/config.js — đổi thì sửa ở đó (xem README).
@@ -126,16 +126,41 @@ function gisRequest(prompt) {
   );
 }
 
+// Token lưu ở localStorage để tab mới / tải lại trang / khung Kế toán trong trang chủ dùng lại được (trước đây
+// ở sessionStorage nên mỗi tab mới phải đăng nhập lại). Bản cũ còn trong sessionStorage thì vẫn đọc.
+const liteTokenGet = () => storeGet(localStorage, LITE_TOKEN_KEY) || storeGet(sessionStorage, LITE_TOKEN_KEY);
+function liteTokenSet(tok) {
+  storeSet(localStorage, LITE_TOKEN_KEY, tok);
+  storeSet(sessionStorage, LITE_TOKEN_KEY, null);
+}
+let liteLogin = null; // một cửa sổ đăng nhập Google tại một thời điểm
+let liteLoginAt = 0;
+
+/** Vừa có token mới (tab này hoặc tab khác): đồng bộ sổ đang mở và vẽ lại trang đang báo "Phiên hết hạn". */
+function liteAfterLogin() {
+  dv.session = null;
+  if (typeof ACC !== 'undefined' && ACC.book && ACC.book.store) ACC.book.store.sync().catch(() => {});
+  if (document.querySelector('[data-act=relogin]')) route();
+}
+
 /** Token + thư mục gốc cho dvDrive(). interactive=false: chỉ dùng token đang có, không mở cửa sổ Google. */
 async function liteDriveSession(force = false, interactive = true) {
   if (!liteClientId()) throw new Error('Trang này chưa được cấu hình Google Client ID (googleClientId trong public/js/config.js).');
-  let tok = storeGet(sessionStorage, LITE_TOKEN_KEY);
+  let tok = liteTokenGet();
   if (force || !tok || tok.exp < Date.now() + 60_000) {
     if (!interactive) throw new Error('Chưa đăng nhập Google Drive.');
-    const r = await gisRequest(localStorage.getItem(LITE_CONNECTED_KEY) ? '' : 'consent');
-    tok = { token: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
-    storeSet(sessionStorage, LITE_TOKEN_KEY, tok);
-    localStorage.setItem(LITE_CONNECTED_KEY, '1');
+    if (!liteLogin) {
+      liteLoginAt = Date.now();
+      liteLogin = gisRequest(localStorage.getItem(LITE_CONNECTED_KEY) ? '' : 'consent').finally(() => (liteLogin = null));
+    }
+    const r = await liteLogin;
+    tok = liteTokenGet();
+    if (!tok || tok.token !== r.access_token) {
+      tok = { token: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+      liteTokenSet(tok);
+      localStorage.setItem(LITE_CONNECTED_KEY, '1');
+      setTimeout(liteAfterLogin, 0);
+    }
   }
   const apiBase = HDO_CONFIG.driveApiBase || undefined;
   let root = storeGet(localStorage, LITE_ROOT_KEY);
@@ -153,14 +178,34 @@ async function liteDriveSession(force = false, interactive = true) {
 }
 
 function liteDisconnect() {
-  const tok = storeGet(sessionStorage, LITE_TOKEN_KEY);
+  const tok = liteTokenGet();
   if (tok && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(tok.token, () => {});
-  storeSet(sessionStorage, LITE_TOKEN_KEY, null);
+  liteTokenSet(null);
   storeSet(localStorage, LITE_ROOT_KEY, null);
   localStorage.removeItem(LITE_CONNECTED_KEY);
   dv.session = dv.drive = dv.config = null;
   lite.rootChecked = false;
 }
+
+// Đăng nhập ở tab khác (hoặc ở trang chủ / khung Kế toán): tab này tự dùng token mới và tải lại dữ liệu.
+window.addEventListener('storage', (e) => {
+  if (!HDO.lite || e.key !== LITE_TOKEN_KEY || !e.newValue) return;
+  liteAfterLogin();
+});
+
+// Giữ phiên: token Google trên trình duyệt chỉ sống ~1 giờ và không có refresh token. Khi token sắp hết
+// (hoặc đã hết) mà người dùng bấm chuột / phím, xin token mới ngay trong thao tác đó — Google đã cấp quyền
+// rồi nên cửa sổ đăng nhập chỉ chớp lên rồi tự đóng, không phải bấm "Đăng nhập lại".
+function liteKeepAlive(e) {
+  if (!HDO.lite || !liteClientId() || !localStorage.getItem(LITE_CONNECTED_KEY) || liteLogin) return;
+  if (e.target && e.target.closest && e.target.closest('[data-act=relogin],[data-act=connect],[data-act=disconnect]')) return;
+  const tok = liteTokenGet();
+  if (!tok || tok.exp > Date.now() + 10 * 60_000) return; // chưa từng đăng nhập ở trình duyệt này: để nút Đăng nhập lo
+  if (Date.now() - liteLoginAt < 2 * 60_000) return; // vừa thử (có thể người dùng đóng cửa sổ): không hỏi dồn
+  dvSession(true).catch(() => {});
+}
+document.addEventListener('pointerdown', liteKeepAlive, true);
+document.addEventListener('keydown', liteKeepAlive, true);
 
 // ---------- trang "Sắp có" ----------
 const LITE_SOON = {

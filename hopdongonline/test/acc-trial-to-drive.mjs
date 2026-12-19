@@ -108,6 +108,23 @@ try {
   assert.equal(n, 1);
   assert.equal([...g.drive.files.values()].filter((f) => f.name.startsWith('hoa_don_dien')).length, 1, 'file không tải lên lần hai');
 
+  // 6. phiên Google hết hạn ở tab mới → màn "Phiên Google đã hết hạn"; đăng nhập ở tab khác (token mới trong
+  //    localStorage) → tab này tự tải lại và hiện dữ liệu, không phải bấm gì.
+  const p2 = await browser.newPage();
+  p2.on('pageerror', (e) => errors.push(e.message));
+  await p2.evaluate(() => 0);
+  await page.evaluate(() => localStorage.setItem('hdo-lite-token', JSON.stringify({ token: 'good', exp: Date.now() - 1000 })));
+  await p2.goto(`${BASE}/?embed=acc#/acc`);
+  await p2.waitForSelector('[data-act=relogin]', { timeout: 20000 });
+  await page.evaluate(() => localStorage.setItem('hdo-lite-token', JSON.stringify({ token: 'good', exp: Date.now() + 3600e3 })));
+  await p2.waitForFunction(() => document.querySelector('#view').innerText.includes('Tiền điện T11'), { timeout: 30000 });
+  // tab mới dùng lại token đã lưu (localStorage), không hỏi đăng nhập
+  const p3 = await browser.newPage();
+  p3.on('pageerror', (e) => errors.push(e.message));
+  await p3.goto(`${BASE}/?embed=acc#/acc`);
+  await p3.waitForFunction(() => typeof ACC !== 'undefined' && ACC.book && ACC.book.key.startsWith('drive|') && ACC.book.store.rows('others').some((r) => r.id === 'real_tien_dien'), { timeout: 30000 });
+  assert.equal(await p3.$('[data-act=relogin]'), null);
+
   assert.deepEqual(errors, []);
   console.log('acc trial → drive: OK');
 } finally {
