@@ -175,7 +175,7 @@ test('vai trò theo quyền Google: sửa được = kế toán, chỉ xem = gi�
   const file = await acc.createBook(folder, datasetA().company);
   assert.equal(await acc.role(file.id), 'accountant');
   await acc.shareWith([file.id, folder], 'giamdoc@example.com');
-  assert.deepEqual(g.drive.files.get(file.id)!.permissions, [{ type: 'user', role: 'reader', emailAddress: 'giamdoc@example.com' }]);
+  assert.deepEqual(g.drive.files.get(file.id)!.permissions, [{ id: 'p1', type: 'user', role: 'reader', emailAddress: 'giamdoc@example.com' }]);
   await assert.rejects(acc.shareWith([file.id], 'khong-phai-email'), /Email/);
   g.drive.files.get(file.id)!.readOnly = true;
   assert.equal(await acc.role(file.id), 'director');

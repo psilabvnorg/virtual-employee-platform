@@ -48,7 +48,7 @@ export class DriveLog {
   /** Các thư mục sổ JSON mà app thấy được (của mình hoặc được chia sẻ), mới nhất trước. */
   static async findBooks(drive: DriveClient): Promise<DriveFile[]> {
     const { files } = await drive.listFiles(`mimeType=${qstr(FOLDER_MIME)} and appProperties has { key=${qstr(KIND_PROP)} and value='book' } and trashed=false`, {
-      fields: 'id,name,parents,appProperties,modifiedTime,webViewLink',
+      fields: 'id,name,parents,appProperties,modifiedTime,webViewLink,ownedByMe',
       pageSize: 20,
       orderBy: 'modifiedTime desc',
     });

@@ -504,7 +504,8 @@ async function accCtx() {
   const { drive, rootId, rootName } = await dvDrive(false);
   return { drive, rootId, rootName, sheetsApiBase: HDO_CONFIG.sheetsApiBase || undefined };
 }
-const accUser = () => (state.me && (state.me.email || state.me.name || state.me.company_name)) || (accIsLocal() ? 'offline' : '');
+// Gmail đang đăng nhập Drive (ACC.email, đọc qua DocVault.driveUser) đứng trước: nhiều nhân viên cùng nhập một sổ thì nhật ký ghi đúng người.
+const accUser = () => (!accIsLocal() && ACC.email) || (state.me && (state.me.email || state.me.name || state.me.company_name)) || (accIsLocal() ? 'offline' : '');
 
 /** Sổ JSON của nơi lưu hiện tại (mở một lần mỗi phiên): tìm / tạo / chuyển từ Google Sheets cũ. */
 async function accBook(ctx, say = () => {}) {
@@ -515,6 +516,7 @@ async function accBook(ctx, say = () => {}) {
   }
   accStopSync();
   const C = DocVault;
+  if (!ctx.local && !ACC.email) ACC.email = (await C.driveUser(ctx.drive).catch(() => null))?.email || '';
   const prefix = accIsLocal() ? `${accMode()}-` : '';
   const sheets = new C.AccountingClient(ctx.drive, { sheetsApiBase: ctx.sheetsApiBase });
   sheets.user = accUser();
@@ -711,10 +713,12 @@ async function accOpen(root, tab) {
   const { book, build, role } = await accData(ctx);
   const c = book.company;
   const canEdit = role === 'accountant';
+  // Chủ thư mục gốc (người lập sổ) hay nhân viên được chia sẻ (members.ts): nhân viên không xoá / tạo lại dữ liệu cả sổ.
+  const isOwner = ctx.local ? true : await accIsOwner(ctx);
   if (!canEdit) root.classList.add('acc-ro');
   $('[data-el=sub]', root).innerHTML = `<b>${esc(c.name || 'Chưa đặt tên công ty')}</b>${c.taxCode ? ` · MST ${esc(c.taxCode)}` : ''} · ${c.regime === 'tt132' ? 'TT 132 (DN siêu nhỏ)' : 'TT 133 (DN nhỏ và vừa)'} · ${c.entity === 'cp' ? 'Công ty cổ phần' : 'Công ty TNHH'}
     · ${c.lockedThrough ? `🔒 đã khoá sổ tới ${accD(c.lockedThrough)}` : 'chưa khoá kỳ nào'}
-    · <span class="chip-role ${canEdit ? '' : 'ro'}">${canEdit ? 'Kế toán' : 'Giám đốc — chỉ xem'}</span>`;
+    · <span class="chip-role ${canEdit ? '' : 'ro'}">${canEdit ? (isOwner ? 'Kế toán' : 'Nhân viên — nhập liệu') : isOwner ? 'Giám đốc — chỉ xem' : 'Chỉ xem'}</span>`;
   $('[data-el=sub]', root).insertAdjacentHTML(
     'beforeend',
     ctx.local
@@ -734,7 +738,7 @@ async function accOpen(root, tab) {
     if (await accPickFolder()) route();
   });
   if (store.hasDemo()) {
-    $('[data-el=demo]', root).innerHTML = `<div class="banner warn acc-demo">🧪 Đang xem <b>dữ liệu mẫu</b> để làm quen${canEdit ? ` — <button class="btn sm" type="button" data-act="demo-del">Xoá dữ liệu mẫu</button>` : ''}</div>`;
+    $('[data-el=demo]', root).innerHTML = `<div class="banner warn acc-demo">🧪 Đang xem <b>dữ liệu mẫu</b> để làm quen${canEdit && isOwner ? ` — <button class="btn sm" type="button" data-act="demo-del">Xoá dữ liệu mẫu</button>` : ''}</div>`;
     const del = $('[data-act=demo-del]', root);
     if (del) del.onclick = (e) => accDemoDelete({ ctx, store, book }, e.target);
   } else if (c.name === ACC_SAMPLE_NAME && tab !== 'setup') {
@@ -756,7 +760,7 @@ async function accOpen(root, tab) {
     .map(([k, href, label]) => `<a href="${href}" class="${k === tab ? 'active' : ''}">${label}</a>`)
     .join('');
   body.innerHTML = '';
-  return { ctx, settings, body, book, build, role, canEdit, sid: settings.spreadsheetId, store };
+  return { ctx, settings, body, book, build, role, canEdit, isOwner, sid: settings.spreadsheetId, store };
 }
 
 // ---------- Xuất Excel (task5.md 6.7) ----------
@@ -898,6 +902,12 @@ function accTruncateModal(a) {
 }
 
 /** Khung "Dữ liệu" ở Thiết lập. */
+/** Mình là chủ thư mục gốc đang dùng (nhớ theo thư mục; lỗi mạng → coi như chủ, Drive vẫn tự chặn quyền). */
+async function accIsOwner(ctx) {
+  ACC.owner ||= {};
+  if (!(ctx.rootId in ACC.owner)) ACC.owner[ctx.rootId] = (await DocVault.rootAccess(ctx.drive, ctx.rootId).catch(() => ({ owner: true }))).owner;
+  return ACC.owner[ctx.rootId];
+}
 function accDataCardHtml(store) {
   return `<div class="card acc-w" id="acc-data"><h2>Dữ liệu</h2>
     <p class="small muted">${store.hasDemo() ? 'Sổ đang có <b>dữ liệu mẫu</b> (để làm quen) — xoá khi bắt đầu nhập thật.' : 'Dữ liệu mẫu giúp xem thử Thu chi, báo cáo, Xuất Excel.'} Áp dụng cho cả Thu chi lẫn Kế toán, trên mọi máy dùng chung sổ.</p>
@@ -1354,7 +1364,7 @@ async function viewAccSetup(root) {
           <p class="small">Trạng thái: <button class="acc-sync" type="button" data-el="sync"></button></p>
           <p class="small muted">${a.ctx.local ? 'Sổ lưu ngay trên máy (trình duyệt / thư mục đã chọn).' : 'Sổ lưu trong thư mục <b>.data</b> của Google Drive, mỗi lần ghi là một file nhỏ. Web và app điện thoại tự đồng bộ mỗi phút; mất mạng vẫn ghi được, có mạng sẽ tự gửi.'}</p>
           <div class="actions" style="margin-top:10px"><button class="btn sm" type="button" data-act="sync-now">Đồng bộ ngay</button></div></div>
-        ${a.canEdit ? accDataCardHtml(a.store) : ''}
+        ${a.canEdit && a.isOwner ? accDataCardHtml(a.store) : ''}
         <div class="card"><h2>Nhật ký sổ</h2><div data-el="log" class="small muted">Đang tải…</div></div>
       </div>
     </div>

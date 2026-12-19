@@ -77,7 +77,8 @@ const toRoot = (f: DriveFile): RootFolder => ({ id: f.id, name: f.name, url: f.w
 
 /** Thư mục gốc Doc Vault đã có trên Drive (do app tạo, kể cả từ máy khác / từ web). */
 export async function findExistingRoot(): Promise<RootFolder | null> {
-  const [found] = await getDrive().findRoots();
+  // chỉ thư mục của mình; thư mục công ty được chia sẻ phải chọn ở Cài đặt → Sổ công ty (lib/team.ts)
+  const [found] = (await getDrive().findRoots()).filter((f) => (f as { ownedByMe?: boolean }).ownedByMe !== false);
   return found ? toRoot(found) : null;
 }
 

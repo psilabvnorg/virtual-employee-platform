@@ -305,6 +305,14 @@ export class JsonStore {
     await this.flush(); // nhật ký của lần ghi đang gom (cùng nhịp) cũng phải đọc thấy
     return [...this.logRows].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   }
+  /** Gmail người ghi bản ghi lần cuối ('' = không rõ: dữ liệu cũ / app bản cũ). */
+  authorOf(t: StoreTable, id: string): string {
+    return this.state.records.get(recKey(t, id))?.by ?? '';
+  }
+  /** Nhật ký sổ (không chờ lần ghi đang gom) — cho dashboard. */
+  logSync(): LogRow[] {
+    return [...this.logRows];
+  }
   /** Bản ghi của một bảng (dạng dòng, gồm cả trường demo / _c). */
   rows(t: StoreTable): Rec[] {
     return rowsOf(this.state, t);
@@ -331,7 +339,7 @@ export class JsonStore {
   // ghi: commit
   // =====================================================================
   private begin(explicit = false): Batch {
-    if (this.readOnly) throw new AccountingError('invalid', 'Bạn chỉ có quyền xem sổ này (giám đốc). Không ghi được.');
+    if (this.readOnly) throw new AccountingError('invalid', 'Bạn chỉ có quyền xem sổ này. Không ghi được — nhờ chủ sổ cấp quyền "Nhập liệu".');
     if (!this.batch) {
       this.batch = {
         hlc: this.clock.now(),
@@ -361,7 +369,7 @@ export class JsonStore {
     else if (op.op === 'replace') keys.push(recKey(op.t, '_all'));
     else keys.push(recKey(op.t, op.id));
     for (const k of keys) if (!b.undo.has(k)) b.undo.set(k, this.state.records.get(k));
-    const r = applyCommit(this.state, { hlc: b.hlc, ops: [op] });
+    const r = applyCommit(this.state, { hlc: b.hlc, ops: [op], user: this.user });
     for (const row of r.changed) {
       const k = recKey(row.t, row.id);
       b.changed.set(k, row);

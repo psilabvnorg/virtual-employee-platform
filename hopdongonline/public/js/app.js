@@ -157,7 +157,8 @@ function announceStoreChanged() {
 }
 window.addEventListener('storage', (e) => {
   if (e.key !== STORE_CHANGED_KEY || !state.me) return;
-  dv.session = dv.drive = null;
+  dv.session = dv.drive = dv.config = null;
+  if (typeof lite !== 'undefined') lite.rootChecked = false;
   if (typeof MFG !== 'undefined') MFG.cache = null;
   accDirty();
   route();

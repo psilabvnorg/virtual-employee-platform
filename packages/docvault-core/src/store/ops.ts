@@ -114,6 +114,8 @@ export interface RecordRow {
   hlc: string;
   data?: Rec;
   deleted?: boolean;
+  /** Người ghi bản ghi này lần cuối (Commit.user — Gmail). Bản ghi cũ / do app bản cũ ghi: không có. */
+  by?: string;
 }
 
 export interface State {
@@ -157,16 +159,17 @@ function lww(state: State, row: RecordRow, out: ApplyResult): void {
 }
 
 /** Áp một commit vào trạng thái (sửa tại chỗ). */
-export function applyCommit(state: State, commit: Pick<Commit, 'hlc' | 'ops'>): ApplyResult {
+export function applyCommit(state: State, commit: Pick<Commit, 'hlc' | 'ops'> & { user?: string }): ApplyResult {
   const out: ApplyResult = { changed: [], dropped: [], truncated: false };
   const hlc = commit.hlc;
+  const by = commit.user ? { by: commit.user } : {};
   for (const op of commit.ops) {
     switch (op.op) {
       case 'put':
-        lww(state, { t: op.t, id: op.id, hlc, data: op.data }, out);
+        lww(state, { t: op.t, id: op.id, hlc, data: op.data, ...by }, out);
         break;
       case 'del':
-        lww(state, { t: op.t, id: op.id, hlc, deleted: true }, out);
+        lww(state, { t: op.t, id: op.id, hlc, deleted: true, ...by }, out);
         break;
       case 'patch':
         for (const [field, v] of Object.entries(op.data)) {

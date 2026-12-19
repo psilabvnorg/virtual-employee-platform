@@ -185,6 +185,7 @@ function liteDisconnect() {
   localStorage.removeItem(LITE_CONNECTED_KEY);
   dv.session = dv.drive = dv.config = null;
   lite.rootChecked = false;
+  if (typeof ACC !== 'undefined') ACC.email = '';
 }
 
 // Đăng nhập ở tab khác (hoặc ở trang chủ / khung Kế toán): tab này tự dùng token mới và tải lại dữ liệu.
@@ -248,6 +249,7 @@ async function viewLiteSettings(root) {
       </form>
       <div class="card" style="margin:0" data-el="drive"></div>
     </div>
+    <div class="card" style="margin-top:18px" data-el="team" hidden></div>
     <div class="card" style="margin-top:18px" data-el="acc-store"></div>`;
 
   $('[data-el=profile]', root).onsubmit = (e) => {
@@ -291,9 +293,218 @@ async function viewLiteSettings(root) {
       renderDrive(await api('GET', '/gdrive'));
     });
     renderAccStoreSettings($('[data-el=acc-store]', root), d);
+    renderLiteTeam($('[data-el=team]', root), d);
   };
   renderDrive(drive);
 }
+
+// ---------- Dashboard phân quyền (DocVault.teamDashboard): theo người — quyền, số khoản thu chi, tổng thu / chi, hoạt động ----------
+const LITE_DASH_PERIODS = [
+  ['month', 'Tháng này'],
+  ['prev', 'Tháng trước'],
+  ['year', 'Năm nay'],
+  ['all', 'Tất cả'],
+];
+const liteDash = { period: 'month' };
+function liteTeamDashHtml(store, members) {
+  const C = DocVault;
+  const L = C.MEMBER_ROLE_LABEL;
+  const d = C.teamDashboard(store, { ...C.teamPeriod(liteDash.period, accToday()), recent: 12 });
+  const stats = new Map(d.users.map((u) => [u.user, u]));
+  const rows = members.map((m) => ({ email: m.email, name: m.name, role: L[m.role], s: stats.get(m.email) }));
+  const known = new Set(members.map((m) => m.email));
+  for (const u of d.users) {
+    if (known.has(u.user)) continue;
+    rows.push(u.user ? { email: u.user, role: 'Không còn quyền', s: u, gone: true } : { email: '', name: 'Không rõ người nhập', role: '—', s: u, unknown: true });
+  }
+  const n = (role) => members.filter((m) => m.role === role).length;
+  const nameOf = (u) => {
+    const k = C.userKey(u);
+    const m = members.find((x) => x.email === k);
+    return k ? (m && m.name) || k : 'Không rõ';
+  };
+  const tile = (cls, ico, val, label) => `<div class="stat ${cls}"><div class="ico">${ico}</div><div><div class="n">${val}</div><div class="l">${label}</div></div></div>`;
+  return `<div class="row" style="align-items:center;justify-content:space-between;margin:4px 0 12px">
+      <h3 style="margin:0">Tổng quan phân quyền</h3>
+      <label class="f" style="margin:0;max-width:180px"><select data-el="dash-period">${LITE_DASH_PERIODS.map(([k, l]) => `<option value="${k}" ${liteDash.period === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div class="grid stats" data-el="dash-tiles">
+      ${tile('', '👥', members.length, 'Người có quyền')}
+      ${tile('t-ok', '✍️', n('writer'), L.writer)}
+      ${tile('t-violet', '👁️', n('reader'), L.reader)}
+      ${tile('t-warn', '🧾', d.total.entries, `Khoản thu chi · thu ${accMoney(d.total.thu)} ₫ · chi ${accMoney(d.total.chi)} ₫`)}
+    </div>
+    <div class="table-wrap"><table class="t" data-el="dash-users"><thead><tr><th>Người</th><th>Quyền</th><th class="right">Số khoản</th><th class="right">Tổng thu</th><th class="right">Tổng chi</th><th>Hoạt động gần nhất</th></tr></thead><tbody>
+      ${rows
+        .map(
+          (r) => `<tr class="${r.gone || r.unknown ? 'muted' : ''}"><td>${r.name ? `<b>${esc(r.name)}</b>${r.email ? `<div class="small muted">${esc(r.email)}</div>` : ''}` : `<b>${esc(r.email)}</b>`}</td>
+        <td>${esc(r.role)}</td><td class="right">${r.s ? r.s.entries : 0}</td><td class="right">${accMoney(r.s ? r.s.thu : 0)}</td><td class="right">${accMoney(r.s ? r.s.chi : 0)}</td>
+        <td class="small">${r.s && r.s.lastAt ? esc(fmtDateTime(r.s.lastAt)) : '<span class="muted">Chưa có</span>'}</td></tr>`,
+        )
+        .join('')}
+    </tbody></table></div>
+    ${rows.some((r) => r.unknown) ? '<p class="small muted">“Không rõ người nhập”: khoản nhập trước khi có phân quyền hoặc từ app bản cũ.</p>' : ''}
+    <h3 style="margin-top:16px">Hoạt động gần đây</h3>
+    ${
+      d.recent.length
+        ? `<div class="table-wrap"><table class="t" data-el="dash-recent"><tbody>${d.recent
+            .map((l) => `<tr><td class="nowrap small">${esc(fmtDateTime(l.at))}</td><td class="small"><b>${esc(nameOf(l.user))}</b></td><td><b>${esc(l.action)}</b> <span class="small muted">${esc(l.detail)}</span></td></tr>`)
+            .join('')}</tbody></table></div>`
+        : '<p class="small muted">Chưa có hoạt động trong kỳ này.</p>'
+    }`;
+}
+async function renderLiteTeamDash(box, members) {
+  if (!box) return;
+  if (accIsLocal()) {
+    box.innerHTML = '<p class="small muted">Sổ đang lưu trên máy / dùng thử: chuyển sang Google Drive để xem thống kê theo nhân viên.</p>';
+    return;
+  }
+  box.innerHTML = '<p class="small muted">Đang tải thống kê…</p>';
+  let store;
+  try {
+    const ctx = await accCtx();
+    // chỉ thống kê sổ đã có — không tự tạo sổ (kèm dữ liệu mẫu) chỉ vì mở trang Thiết lập
+    if (!(ACC.book && ACC.book.key.endsWith(`|${ctx.rootId}`)) && !DocVault.jsonSettingsOf(await DocVault.loadConfig(ctx.drive, ctx.rootId).catch(() => null))) {
+      box.innerHTML = '<p class="small muted">Chưa có sổ thu chi trong thư mục này — mở <b>Kế toán</b> để tạo sổ, thống kê theo nhân viên sẽ hiện ở đây.</p>';
+      return;
+    }
+    store = (await accBook(ctx)).store;
+  } catch (err) {
+    box.innerHTML = `<div class="banner warn small">Chưa mở được sổ để thống kê: ${esc(err.message || String(err))}</div>`;
+    return;
+  }
+  const paint = () => {
+    box.innerHTML = liteTeamDashHtml(store, members);
+    $('[data-el=dash-period]', box).onchange = (e) => {
+      liteDash.period = e.target.value;
+      paint();
+    };
+  };
+  paint();
+}
+
+// ---------- Nhân viên & phân quyền (chia sẻ thư mục gốc qua Google Drive — DocVault members.ts) ----------
+// Chủ mời Gmail nhân viên: "Nhập liệu" (writer) hoặc "Chỉ xem" (reader). Nhân viên đăng nhập Gmail của họ, chọn sổ công ty ở đây:
+// app dùng thư mục gốc của công ty làm nơi lưu (sổ, chứng từ, hợp đồng), như của chủ.
+const LITE_ROLE_HINT = {
+  writer: 'Thêm, sửa thu chi, tải hoá đơn / hợp đồng',
+  reader: 'Chỉ xem sổ và báo cáo, không nhập được',
+};
+function liteUseRoot(root) {
+  storeSet(localStorage, LITE_ROOT_KEY, root);
+  lite.rootChecked = false;
+  dv.session = dv.drive = dv.config = null;
+  announceStoreChanged();
+  location.reload();
+}
+async function renderLiteTeam(box, d) {
+  if (!box) return;
+  box.hidden = !d.connected;
+  if (!d.connected) return;
+  box.innerHTML = '<h2>Nhân viên & phân quyền</h2><p class="small muted">Đang tải…</p>';
+  const C = DocVault;
+  let ctx;
+  let access;
+  let members = [];
+  let shared = [];
+  try {
+    ctx = await dvDrive(false);
+    [access, shared] = await Promise.all([C.rootAccess(ctx.drive, ctx.rootId), C.sharedRoots(ctx.drive).catch((e) => (console.warn('[sổ công ty] không đọc được thư mục được chia sẻ', e), []))]);
+    if (access.canShare) members = await C.listMembers(ctx.drive, ctx.rootId);
+  } catch (err) {
+    box.innerHTML = `<h2>Nhân viên & phân quyền</h2><div class="banner warn small">${esc(err.message || String(err))}</div>`;
+    return;
+  }
+  const L = C.MEMBER_ROLE_LABEL;
+  const others = shared.filter((r) => r.id !== ctx.rootId);
+  const who = (m) => (m.name ? `<b>${esc(m.name)}</b><div class="small muted">${esc(m.email)}</div>` : `<b>${esc(m.email)}</b>`);
+  const roleSel = (m) => `<select data-role="${esc(m.id)}">${['writer', 'reader'].map((r) => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${L[r]}</option>`).join('')}</select>`;
+  box.innerHTML = `<h2>Nhân viên & phân quyền</h2>
+    ${
+      access.owner
+        ? `<div data-el="team-dash" style="margin-bottom:18px"></div>
+      <h3>Quản lý quyền</h3>
+      <p class="small muted">Thư mục <b>${esc(ctx.rootName)}</b> là của bạn. Mời nhân viên bằng Gmail cá nhân của họ: họ đăng nhập app bằng Gmail đó, vào <b>Thiết lập → Sổ công ty được chia sẻ cho bạn</b> rồi bấm <b>Dùng</b>. Quyền được cấp thẳng trên Google Drive.</p>
+      <div class="table-wrap"><table class="t" data-el="members"><thead><tr><th>Người</th><th>Quyền</th><th></th></tr></thead><tbody>
+        ${members
+          .map(
+            (m) => `<tr><td>${who(m)}</td><td>${m.role === 'owner' ? `<b>${L.owner}</b>` : `${roleSel(m)}<div class="small muted">${esc(LITE_ROLE_HINT[m.role])}</div>`}</td>
+          <td class="right">${m.role === 'owner' ? '' : `<button class="btn sm danger" type="button" data-rm="${esc(m.id)}">Thu hồi</button>`}</td></tr>`,
+          )
+          .join('')}
+      </tbody></table></div>
+      <form data-el="invite" class="row" style="margin-top:12px;align-items:end">
+        <label class="f"><span>Gmail nhân viên</span><input type="email" name="email" required placeholder="nhanvien@gmail.com"></label>
+        <label class="f"><span>Quyền</span><select name="role"><option value="writer">${L.writer} — ${LITE_ROLE_HINT.writer}</option><option value="reader">${L.reader} — ${LITE_ROLE_HINT.reader}</option></select></label>
+        <div class="form-foot" style="align-self:end"><button class="btn primary" type="submit">Mời</button></div>
+      </form>
+      <p class="small muted" style="margin:10px 0 0">Google gửi email báo cho người được mời. Nhân viên “Nhập liệu” thấy và sửa được mọi file trong thư mục <b>${esc(ctx.rootName)}</b> trên Drive (Google Drive không chia quyền nhỏ hơn); họ không tự mời thêm người khác được. Thu hồi quyền thì họ không mở được sổ nữa, dữ liệu họ đã nhập vẫn giữ nguyên.</p>`
+        : `<div class="key-status on"><span class="dot"></span><div>Đang dùng sổ công ty <b>${esc(ctx.rootName)}</b> do <b>${esc(access.ownerName || access.ownerEmail || 'chủ thư mục')}</b> chia sẻ — quyền <b>${access.canEdit ? L.writer : L.reader}</b>.</div></div>
+      <p class="small muted">Chỉ chủ thư mục mời hoặc thu hồi được nhân viên.</p>
+      <div class="actions"><button class="btn sm" type="button" data-act="use-mine">Về thư mục của tôi</button></div>`
+    }
+    ${
+      others.length
+        ? `<h3 style="margin-top:18px">Sổ công ty được chia sẻ cho bạn</h3>
+      <div class="table-wrap"><table class="t"><tbody>${others
+        .map(
+          (r) => `<tr><td><b>${esc(r.name)}</b><div class="small muted">của ${esc(r.ownerName || r.ownerEmail || '?')}${r.ownerName && r.ownerEmail ? ` (${esc(r.ownerEmail)})` : ''}</div></td>
+        <td>${r.canEdit ? L.writer : L.reader}</td><td class="right"><button class="btn sm primary" type="button" data-use="${esc(r.id)}">Dùng</button></td></tr>`,
+        )
+        .join('')}</tbody></table></div>
+      <p class="small muted">Bấm <b>Dùng</b>: Kế toán, thu chi, chứng từ sẽ lưu vào thư mục của công ty đó. Đổi lại lúc nào cũng được.</p>`
+        : access.owner
+          ? '<p class="small muted" style="margin-top:12px">Chưa có sổ công ty nào chia sẻ cho Gmail này.</p>'
+          : ''
+    }`;
+  const refresh = () => renderLiteTeam(box, d);
+  if (access.owner) renderLiteTeamDash($('[data-el=team-dash]', box), members);
+  const inv = $('[data-el=invite]', box);
+  if (inv)
+    inv.onsubmit = (e) => {
+      e.preventDefault();
+      busy($('button[type=submit]', inv), async () => {
+        const email = inv.email.value.trim();
+        const role = inv.role.value;
+        const link = location.origin + location.pathname.replace(/[^/]*$/, '');
+        await C.addMember(ctx.drive, ctx.rootId, email, role, {
+          message: `Mời bạn cùng dùng sổ thu chi / kế toán của công ty. Mở ${link}, đăng nhập Google bằng Gmail này, vào Thiết lập → "Sổ công ty được chia sẻ cho bạn" rồi bấm "Dùng". Trên app điện thoại: Cài đặt → Sổ công ty.`,
+        });
+        toast(`Đã mời ${email} (${L[role]}).`, 'ok');
+        refresh();
+      });
+    };
+  box.querySelectorAll('[data-role]').forEach((sel) => {
+    sel.onchange = () => {
+      const m = members.find((x) => x.id === sel.dataset.role);
+      sel.disabled = true;
+      C.setMemberRole(ctx.drive, ctx.rootId, m, sel.value)
+        .then(() => toast(`${m.email}: ${L[sel.value]}.`, 'ok'))
+        .catch((err) => toast(err.message || String(err), 'error'))
+        .finally(refresh);
+    };
+  });
+  box.querySelectorAll('[data-rm]').forEach((b) => {
+    b.onclick = () => {
+      const m = members.find((x) => x.id === b.dataset.rm);
+      if (!confirm(`Thu hồi quyền của ${m.email}? Họ sẽ không mở được sổ và chứng từ của công ty nữa.`)) return;
+      busy(b, async () => {
+        await C.removeMember(ctx.drive, ctx.rootId, m);
+        toast(`Đã thu hồi quyền của ${m.email}.`, 'ok');
+        refresh();
+      });
+    };
+  });
+  box.querySelectorAll('[data-use]').forEach((b) => {
+    b.onclick = () => {
+      const r = others.find((x) => x.id === b.dataset.use);
+      if (!confirm(`Dùng sổ công ty "${r.name}" của ${r.ownerEmail || r.ownerName || 'chủ thư mục'}? Trang sẽ tải lại.`)) return;
+      liteUseRoot({ id: r.id, name: r.name, url: r.url });
+    };
+  });
+  const mine = $('[data-act=use-mine]', box);
+  if (mine) mine.onclick = () => liteUseRoot(null);
+}
+
 
 // ---------- hợp đồng → PDF ngay trên trình duyệt ----------
 function loadHtml2canvas() {

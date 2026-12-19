@@ -134,7 +134,12 @@ export async function openJsonBook(drive: DriveClient, rootId: string, o: OpenBo
   }
 
   // 2. thư mục sổ do app tạo (của mình hoặc được chia sẻ)
-  const books = await DriveLog.findBooks(drive);
+  // Sổ trong <rootId>/.data trước; sổ ở chỗ khác chỉ dùng khi không phải của mình (giám đốc được chia sẻ riêng thư mục sổ) —
+  // nhân viên vừa chuyển sang thư mục công ty (members.ts) không được mở nhầm sổ trong thư mục riêng của họ.
+  const all = await DriveLog.findBooks(drive);
+  const dataId = all.length ? (await drive.findFolder(DATA_FOLDER_NAME, rootId).catch(() => null))?.id : undefined;
+  const inRoot = dataId ? all.filter((b) => b.parents?.includes(dataId)) : [];
+  const books = inRoot.length ? inRoot : all.filter((b) => (b as { ownedByMe?: boolean }).ownedByMe !== true);
   if (books.length) {
     const log = await DriveLog.open(drive, books[0].id);
     const s = settingsOfLog(log, rootId, { dataFolderId: books[0].parents?.[0] });

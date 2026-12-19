@@ -13,7 +13,11 @@ export interface FakeFile {
   modifiedTime: string;
   /** Người dùng hiện tại chỉ có quyền xem (giả lập file người khác chia sẻ) */
   readOnly?: boolean;
-  permissions?: { type: string; role: string; emailAddress?: string }[];
+  permissions?: { id?: string; type: string; role: string; emailAddress?: string }[];
+  /** false = thư mục / file người khác tạo rồi chia sẻ cho mình */
+  ownedByMe?: boolean;
+  owners?: { emailAddress?: string; displayName?: string }[];
+  writersCanShare?: boolean;
 }
 
 export { parseQ };
@@ -26,7 +30,7 @@ export function createFakeDrive() {
   const now = () => new Date((clock += 1000)).toISOString();
   const view = (f: FakeFile) => {
     const { content, readOnly, ...rest } = f;
-    return { ...rest, capabilities: { canEdit: !readOnly }, webViewLink: `https://drive.google.com/file/d/${f.id}/view`, size: content ? String(content.length) : undefined };
+    return { ...rest, ownedByMe: f.ownedByMe ?? !readOnly, capabilities: { canEdit: !readOnly }, webViewLink: `https://drive.google.com/file/d/${f.id}/view`, size: content ? String(content.length) : undefined };
   };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -71,14 +75,31 @@ export function createFakeDrive() {
       f.modifiedTime = now();
       return json(200, view(f));
     }
-    const perm = /^\/drive\/v3\/files\/([^/]+)\/permissions$/.exec(p);
-    if (perm && method === 'POST') {
+    if (p === '/drive/v3/about' && method === 'GET') return json(200, { user: { emailAddress: 'Me@Example.com', displayName: 'Tôi' } });
+    const perm = /^\/drive\/v3\/files\/([^/]+)\/permissions(?:\/([^/]+))?$/.exec(p);
+    if (perm) {
       const f = files.get(decodeURIComponent(perm[1]));
       if (!f) return json(404, { error: { code: 404, message: 'File not found' } });
-      if (f.readOnly) return json(403, { error: { code: 403, message: 'The user does not have sufficient permissions for this file.', errors: [{ reason: 'insufficientFilePermissions' }] } });
-      const body = JSON.parse(new TextDecoder().decode(raw));
-      (f.permissions ??= []).push(body);
-      return json(200, { id: `p${f.permissions.length}`, ...body });
+      const denied = () => json(403, { error: { code: 403, message: 'The user does not have sufficient permissions for this file.', errors: [{ reason: 'insufficientFilePermissions' }] } });
+      const list = (f.permissions ??= []);
+      if (!perm[2] && method === 'GET') return json(200, { permissions: [{ id: 'owner', type: 'user', role: 'owner', emailAddress: 'me@example.com', displayName: 'Tôi' }, ...list] });
+      if (f.readOnly) return denied();
+      if (!perm[2] && method === 'POST') {
+        const body = JSON.parse(new TextDecoder().decode(raw));
+        const row = { id: `p${list.length + 1}`, ...body };
+        list.push(row);
+        return json(200, row);
+      }
+      const i = list.findIndex((x) => x.id === decodeURIComponent(perm[2] ?? ''));
+      if (i < 0) return json(404, { error: { code: 404, message: 'Permission not found' } });
+      if (method === 'PATCH') {
+        Object.assign(list[i], JSON.parse(new TextDecoder().decode(raw)));
+        return json(200, list[i]);
+      }
+      if (method === 'DELETE') {
+        list.splice(i, 1);
+        return new Response(null, { status: 204 });
+      }
     }
     const m = /^\/drive\/v3\/files\/([^/]+)$/.exec(p);
     if (m) {

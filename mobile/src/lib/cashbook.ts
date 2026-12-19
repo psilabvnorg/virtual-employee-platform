@@ -38,6 +38,7 @@ import {
   randomId,
   toYmd,
 } from 'docvault-core';
+import { getStoredUser } from '../hooks/useGoogleAuth';
 import { ensureRoot, getDrive, isSignedIn } from './drive';
 
 const SETTINGS_KEY = 'cashbook-json';
@@ -60,7 +61,8 @@ const today = () => toYmd(new Date());
 
 // ---------- mở sổ (một lần mỗi phiên) ----------
 const persistFor = (bookId: string) => new IdbPersist(idbNameOf(bookId));
-const openOpts = () => ({ persistFor, user: SOURCE, source: SOURCE, devicePrefix: 'mob' });
+// user = Gmail đang đăng nhập: nhiều nhân viên cùng nhập sổ công ty thì nhật ký ghi đúng người.
+const openOpts = () => ({ persistFor, user: getStoredUser()?.email || SOURCE, source: SOURCE, devicePrefix: 'mob' });
 
 let store: JsonStore | null = null;
 let opening: Promise<JsonStore> | null = null;

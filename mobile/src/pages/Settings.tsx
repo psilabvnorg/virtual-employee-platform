@@ -18,6 +18,8 @@ import { type RootFolder, createRoot, ensureRoot, getStoredRoot, storeRoot } fro
 import { openExternal } from '../lib/labels';
 import { clearFolderCache } from '../lib/upload';
 import { type Theme, getTheme, setTheme } from '../lib/theme';
+import { TeamSection } from '../components/TeamSection';
+import { useTeam } from '../lib/team';
 
 // Cờ cũ của công tắc "Google Sheets & OCR máy chủ" (đã bỏ) — vẫn dọn khi xoá dữ liệu app.
 const SHEETS_KEY = 'doc-vault-sheets-enabled';
@@ -70,6 +72,9 @@ export default function Settings() {
     }
   }
   const { queueCount, drainQueue, draining } = useOfflineQueue();
+  // Sổ công ty dùng chung: chỉ chủ thư mục gốc mới tạo / xoá dữ liệu cả sổ, xoá PDF trên Drive.
+  const team = useTeam(!!user);
+  const isOwner = !team.access || team.access.owner;
 
   const { login, logout } = useGoogleAuth(
     (u) => {
@@ -226,6 +231,8 @@ export default function Settings() {
           )}
         </section>
 
+        {user && <TeamSection team={team} pendingCommits={status?.pending ?? 0} store={store} book={book} />}
+
         {user && (
           <section>
             <p className={sectionLabel}>{t('cash_title')}</p>
@@ -267,7 +274,7 @@ export default function Settings() {
                 {t('sync_now')}
               </button>
             </div>
-            <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
+            {isOwner && <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
               <p className="text-fg font-semibold">{t('data_title')}</p>
               <p className="text-dim text-xs leading-relaxed">{store?.hasDemo() ? t('data_has_demo') : t('data_no_demo')}</p>
               {store?.hasDemo() ? (
@@ -296,7 +303,7 @@ export default function Settings() {
                 {t('wipe_pdf')}
               </button>
               {(dataBusy || dataMsg) && <p className="text-dim text-xs leading-relaxed break-words">{dataBusy || dataMsg}</p>}
-            </div>
+            </div>}
           </section>
         )}
 

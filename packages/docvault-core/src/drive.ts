@@ -160,7 +160,7 @@ export class DriveClient {
     }
   }
 
-  updateMetadata(id: string, patch: Partial<Pick<DriveFile, 'name' | 'appProperties' | 'description' | 'trashed'>>): Promise<DriveFile> {
+  updateMetadata(id: string, patch: Partial<Pick<DriveFile, 'name' | 'appProperties' | 'description' | 'trashed'>> & { writersCanShare?: boolean }): Promise<DriveFile> {
     return this.request<DriveFile>('PATCH', `/drive/v3/files/${encodeURIComponent(id)}?fields=id,name`, { json: patch });
   }
 
@@ -217,13 +217,17 @@ export class DriveClient {
     return parent;
   }
 
-  /** Các thư mục gốc Doc Vault mà app thấy được, mới nhất trước. */
+  /**
+   * Các thư mục gốc Doc Vault mà app thấy được: của mình trước (mới nhất trước), rồi thư mục công ty người khác chia sẻ
+   * (members.ts) — để máy chưa chọn nơi lưu không tự nhảy vào thư mục của công ty khác.
+   */
   async findRoots(): Promise<DriveFile[]> {
     const { files } = await this.listFiles(
       `mimeType=${qstr(FOLDER_MIME)} and appProperties has { key=${qstr(ROOT_PROP)} and value='1' } and trashed=false`,
-      { fields: 'id,name,webViewLink,createdTime,modifiedTime', pageSize: 20, orderBy: 'modifiedTime desc' },
+      { fields: 'id,name,webViewLink,createdTime,modifiedTime,ownedByMe', pageSize: 20, orderBy: 'modifiedTime desc' },
     );
-    return files ?? [];
+    const list = (files ?? []) as (DriveFile & { ownedByMe?: boolean })[];
+    return [...list.filter((f) => f.ownedByMe !== false), ...list.filter((f) => f.ownedByMe === false)];
   }
 
   /** Tạo thư mục gốc mới ở My Drive, gắn appProperties.docvaultRoot=1. */
@@ -231,9 +235,9 @@ export class DriveClient {
     return this.createFolder(name.trim() || DEFAULT_ROOT_NAME, 'root', { [ROOT_PROP]: '1' });
   }
 
-  /** Dùng thư mục gốc đã có (mới dùng nhất), chưa có thì tạo. */
+  /** Dùng thư mục gốc của mình đã có (mới dùng nhất), chưa có thì tạo. Thư mục công ty được chia sẻ chỉ dùng khi người dùng chọn. */
   async ensureRoot(name: string = DEFAULT_ROOT_NAME): Promise<DriveFile> {
-    const [existing] = await this.findRoots();
+    const [existing] = (await this.findRoots()).filter((f) => (f as { ownedByMe?: boolean }).ownedByMe !== false);
     return existing ?? this.createRoot(name);
   }
 
