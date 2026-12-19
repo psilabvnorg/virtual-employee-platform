@@ -85,10 +85,11 @@ export function AccountSheet({ onClose, onSaved, account }: { onClose: () => voi
   const [opening, setOpening] = useState(account?.openingBalance ? formatVndInput(String(account.openingBalance)) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pickingBank, setPickingBank] = useState(false);
   useBackInterceptor(() => {
     onClose();
     return true;
-  }, true);
+  }, !pickingBank);
 
   async function save(archived = !!account?.archived) {
     setError('');
@@ -116,7 +117,7 @@ export function AccountSheet({ onClose, onSaved, account }: { onClose: () => voi
   const field = 'w-full min-h-[48px] bg-ink border border-muted rounded-2xl px-4 text-fg text-base focus:outline-none focus:border-accent';
   const seg = (on: boolean) => `min-h-[40px] rounded-full text-sm font-semibold transition-colors ${on ? 'bg-accent text-on-accent shadow-sm' : 'text-dim'}`;
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-end justify-center kb-lift" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="w-full max-w-lg bg-surface rounded-t-3xl p-5 pb-8 safe-bottom max-h-[90dvh] overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-fg text-lg font-bold">{t(account ? 'cash_acc_edit' : 'cash_acc_new')}</h2>
         <div>
@@ -133,16 +134,23 @@ export function AccountSheet({ onClose, onSaved, account }: { onClose: () => voi
         </div>
         <label className="block">
           <span className="block text-sm text-dim mb-1.5">{t('cash_acc_bank')}</span>
-          <select className={field} value={bank} onChange={(e) => setBank(e.target.value)}>
-            <option value="">{t('cash_acc_bank_pick')}</option>
-            {BANKS.map((b) => (
-              <option key={b.code} value={b.code}>
-                {b.short} — {b.name}
-              </option>
-            ))}
-            <option value="_other">{t('cash_acc_bank_other')}</option>
-          </select>
+          <button type="button" className={`${field} flex items-center justify-between gap-2 text-left`} onClick={() => setPickingBank(true)}>
+            <span className={`truncate ${bank ? '' : 'text-dim'}`}>
+              {bank === '_other' ? t('cash_acc_bank_other') : bank ? (BANKS.find((b) => b.code === bank)?.short ?? bank) : t('cash_acc_bank_pick')}
+            </span>
+            <span className="text-dim">🔍</span>
+          </button>
         </label>
+        {pickingBank && (
+          <BankSearch
+            value={bank}
+            onClose={() => setPickingBank(false)}
+            onPick={(code) => {
+              setBank(code);
+              setPickingBank(false);
+            }}
+          />
+        )}
         {bank === '_other' && (
           <label className="block">
             <span className="block text-sm text-dim mb-1.5">{t('cash_acc_bank_other_name')}</span>
@@ -183,6 +191,59 @@ export function AccountSheet({ onClose, onSaved, account }: { onClose: () => voi
             {t('save')}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Bỏ dấu tiếng Việt để tìm "ngoai thuong" ra "Ngoại thương". */
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+
+/** Chọn ngân hàng: ô tìm (tên, viết tắt, mã, BIN — không cần dấu) + danh sách. Toàn màn hình, nằm trên bàn phím. */
+function BankSearch({ value, onPick, onClose }: { value: string; onPick: (code: string) => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [q, setQ] = useState('');
+  useBackInterceptor(() => {
+    onClose();
+    return true;
+  }, true);
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const list = BANKS.filter((b) => {
+    const hay = fold(`${b.short} ${b.code} ${b.name} ${b.bin ?? ''}`);
+    return words.every((w) => hay.includes(w));
+  });
+  const row = (on: boolean) => `w-full min-h-[56px] px-4 py-2 flex items-center gap-3 text-left border-b border-fg/5 ${on ? 'bg-accent/10' : ''}`;
+  return (
+    <div className="fixed inset-0 z-[60] bg-surface flex flex-col kb-lift" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <div className="safe-top px-4 pt-3 pb-3 flex items-center gap-2 border-b border-fg/10">
+        <input
+          autoFocus
+          type="search"
+          enterKeyHint="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('cash_acc_bank_search')}
+          className="flex-1 min-w-0 min-h-[44px] bg-ink border border-muted rounded-2xl px-4 text-fg text-base focus:outline-none focus:border-accent"
+        />
+        <button type="button" onClick={onClose} className="min-h-[44px] px-3 text-accent font-semibold">
+          {t('cancel')}
+        </button>
+      </div>
+      <div className="flex-1 overflow-y-auto">
+        {list.map((b) => (
+          <button key={b.code} type="button" onClick={() => onPick(b.code)} className={row(value === b.code)}>
+            <span className="flex-1 min-w-0">
+              <span className="block text-fg font-semibold">{b.short}</span>
+              <span className="block text-dim text-xs truncate">{b.name}</span>
+            </span>
+            {value === b.code && <span className="text-accent">✓</span>}
+          </button>
+        ))}
+        {!list.length && <p className="px-4 py-6 text-dim text-sm text-center">{t('cash_acc_bank_none')}</p>}
+        <button type="button" onClick={() => onPick('_other')} className={row(value === '_other')}>
+          <span className="flex-1 text-fg">{t('cash_acc_bank_other')}</span>
+          {value === '_other' && <span className="text-accent">✓</span>}
+        </button>
       </div>
     </div>
   );

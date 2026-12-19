@@ -7,7 +7,8 @@ import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
 import { autoCropEnabled, scannerSupported, setAutoCrop } from '../lib/capture';
 import { AccountList } from '../components/AccountPicker';
-import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, truncateAll, useBook } from '../lib/cashbook';
+import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, useBook } from '../lib/cashbook';
+import { trashDrivePdfs, wipeBookData } from '../lib/wipe';
 import { SyncChip } from './CashBook';
 import { DEFAULT_VAT_OPTIONS, defaultVatOf } from 'docvault-core';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -18,6 +19,7 @@ import { openExternal } from '../lib/labels';
 import { clearFolderCache } from '../lib/upload';
 import { type Theme, getTheme, setTheme } from '../lib/theme';
 
+// Cờ cũ của công tắc "Google Sheets & OCR máy chủ" (đã bỏ) — vẫn dọn khi xoá dữ liệu app.
 const SHEETS_KEY = 'doc-vault-sheets-enabled';
 const sectionLabel = 'text-xs text-dim uppercase tracking-wider font-semibold mb-2';
 
@@ -30,7 +32,6 @@ export default function Settings() {
   const [newRootOpen, setNewRootOpen] = useState(false);
   const [newRootName, setNewRootName] = useState(DEFAULT_ROOT_NAME);
   const [error, setError] = useState('');
-  const [sheetsEnabled, setSheetsEnabled] = useState(() => localStorage.getItem(SHEETS_KEY) === 'true');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [autoCrop, setAutoCropState] = useState(autoCropEnabled);
@@ -53,6 +54,7 @@ export default function Settings() {
     }
   }
   const [showTruncate, setShowTruncate] = useState(false);
+  const [showWipePdf, setShowWipePdf] = useState(false);
   const [dataBusy, setDataBusy] = useState('');
   const [dataMsg, setDataMsg] = useState('');
   async function dataAction(label: string, fn: () => Promise<unknown>, done: string) {
@@ -280,10 +282,18 @@ export default function Settings() {
               <button
                 type="button"
                 disabled={!store || !!dataBusy}
-                onClick={() => setShowTruncate(true)}
+                onClick={() => (cashOnline() ? setShowTruncate(true) : setDataMsg(t('wipe_offline')))}
                 className="w-full min-h-[44px] rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold active:opacity-70 disabled:opacity-50"
               >
                 {t('truncate')}
+              </button>
+              <button
+                type="button"
+                disabled={!!dataBusy}
+                onClick={() => (cashOnline() ? setShowWipePdf(true) : setDataMsg(t('wipe_offline')))}
+                className="w-full min-h-[44px] rounded-xl border border-red-500/40 text-red-400 text-sm font-semibold active:opacity-70 disabled:opacity-50"
+              >
+                {t('wipe_pdf')}
               </button>
               {(dataBusy || dataMsg) && <p className="text-dim text-xs leading-relaxed break-words">{dataBusy || dataMsg}</p>}
             </div>
@@ -350,31 +360,6 @@ export default function Settings() {
           </div>
         </section>
 
-        <section>
-          <p className={sectionLabel}>{t('server_features')}</p>
-          <div className="bg-surface rounded-2xl p-4 flex items-center justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              <p className="text-fg text-sm font-medium">{t('sheets_db')}</p>
-              <p className="text-dim text-xs mt-0.5 leading-snug">{sheetsEnabled ? t('sheets_db_hint_on') : t('sheets_db_hint_off')}</p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sheetsEnabled}
-              aria-label={t('sheets_db')}
-              onClick={() => {
-                localStorage.setItem(SHEETS_KEY, String(!sheetsEnabled));
-                setSheetsEnabled(!sheetsEnabled);
-              }}
-              className="tap flex items-center justify-center shrink-0"
-            >
-              <span className={`relative h-7 w-12 rounded-full p-0.5 transition-colors ${sheetsEnabled ? 'bg-accent' : 'bg-line'}`}>
-                <span className={`block h-6 w-6 rounded-full bg-white shadow transition-transform ${sheetsEnabled ? 'translate-x-5' : ''}`} />
-              </span>
-            </button>
-          </div>
-        </section>
-
         {user && (
           <section>
             <p className={sectionLabel}>{t('delete_account')}</p>
@@ -406,9 +391,31 @@ export default function Settings() {
         danger
         onConfirm={() => {
           setShowTruncate(false);
-          void dataAction(t('truncate_busy'), truncateAll, t('truncate_done'));
+          setDataBusy(t('truncate_busy'));
+          setDataMsg('');
+          wipeBookData()
+            .then((sheets) => setDataMsg(t('truncate_done', { sheets })))
+            .catch((err) => setDataMsg(err instanceof Error ? err.message : String(err)))
+            .finally(() => setDataBusy(''));
         }}
         onCancel={() => setShowTruncate(false)}
+      />
+      <ConfirmDialog
+        open={showWipePdf}
+        title={t('wipe_pdf_title')}
+        message={t('wipe_pdf_warning')}
+        confirmLabel={t('wipe_pdf_confirm')}
+        danger
+        onConfirm={() => {
+          setShowWipePdf(false);
+          setDataBusy(t('wipe_pdf_busy', { done: 0, total: '…' }));
+          setDataMsg('');
+          trashDrivePdfs((done, total) => setDataBusy(t('wipe_pdf_busy', { done, total })))
+            .then((count) => setDataMsg(t('wipe_pdf_done', { count })))
+            .catch((err) => setDataMsg(err instanceof Error ? err.message : String(err)))
+            .finally(() => setDataBusy(''));
+        }}
+        onCancel={() => setShowWipePdf(false)}
       />
       <ConfirmDialog
         open={showDeleteConfirm}

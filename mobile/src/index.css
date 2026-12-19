@@ -118,3 +118,25 @@ body {
 @media (prefers-reduced-motion: reduce) {
   @keyframes tap-blink { 0%, 100% { opacity: 1; } 30% { opacity: .5; } }
 }
+
+/* Khung trượt từ đáy: nâng lên trên bàn phím ảo (--kb đặt trong main.tsx). */
+.kb-lift {
+  padding-bottom: var(--kb, 0px);
+  transition: padding-bottom 0.2s ease-out;
+}
+.kb-lift > * {
+  max-height: calc(100dvh - var(--kb, 0px) - env(safe-area-inset-top, 0px) - 1rem) !important;
+}
+
+/* Bàn phím đang mở: vùng cuộn #root chỉ cao tới mép trên bàn phím, nên ô nhập ở cuối trang vẫn cuộn lên
+   được và nút "dính" đáy (.kb-stick) nằm ngay trên bàn phím. Thanh tab / nút cố định ở đáy (.kb-hide) bị
+   bàn phím che nên ẩn đi cho gọn. */
+html.kb-open #root {
+  height: calc(100% - var(--kb, 0px));
+}
+html.kb-open .kb-hide {
+  display: none !important;
+}
+html.kb-open .kb-stick {
+  bottom: 0 !important;
+}

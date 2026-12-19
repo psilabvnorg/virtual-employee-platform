@@ -31,6 +31,33 @@ if (Capacitor.getPlatform() === 'ios') {
   document.addEventListener('focusout', () => setTimeout(pin, 50));
 }
 
+// Bàn phím ảo: --kb = chiều cao phần màn hình bị bàn phím che (iOS không thu nhỏ WebView, Android thường đã
+// thu nhỏ nên ≈ 0). Khung trượt từ đáy (.kb-lift) nâng lên trên bàn phím; ô đang nhập bị che thì cuộn ra giữa.
+const vv = window.visualViewport;
+if (vv) {
+  const setKb = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const open = kb > 80;
+    document.documentElement.style.setProperty('--kb', `${open ? kb : 0}px`);
+    document.documentElement.classList.toggle('kb-open', open);
+  };
+  vv.addEventListener('resize', setKb);
+  vv.addEventListener('scroll', setKb);
+  setKb();
+  document.addEventListener('focusin', (e) => {
+    const el = e.target as HTMLElement | null;
+    if (!el?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
+    // Chờ bàn phím mở xong (và khung đáy nâng lên) rồi mới đo.
+    for (const ms of [120, 350]) {
+      setTimeout(() => {
+        if (document.activeElement !== el) return;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > vv.height - 12 || r.top < 0) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, ms);
+    }
+  });
+}
+
 // Phản hồi chạm: phần tử bấm được nháy nhẹ (.tap-blink trong index.css) để người dùng biết nó bấm được.
 const TAPPABLE = 'button, a[href], [role="button"], [role="tab"], [role="switch"], label, select, input[type="checkbox"], input[type="radio"], summary';
 // Dùng 'click' (không dùng pointerdown): click chỉ có khi thật sự chạm-nhả, nên kéo cuộn danh sách không làm các dòng nháy.

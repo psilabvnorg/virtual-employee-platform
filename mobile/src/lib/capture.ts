@@ -18,8 +18,9 @@ export const scannerSupported = () => Capacitor.isNativePlatform() && !scannerBr
 // Cài đặt "Tự cắt trang khi chụp" (Cài đặt → Chụp tài liệu). Mặc định BẬT; tắt thì nút Chụp mở camera thường
 // (giữ nguyên cả ảnh, không cắt nền).
 const AUTO_CROP_KEY = 'doc-vault-auto-crop';
-export const autoCropEnabled = () => localStorage.getItem(AUTO_CROP_KEY) !== 'off';
-export const setAutoCrop = (on: boolean) => (on ? localStorage.removeItem(AUTO_CROP_KEY) : localStorage.setItem(AUTO_CROP_KEY, 'off'));
+// Mặc định TẮT: chỉ bật khi người dùng tự bật trong Cài đặt (giá trị 'on').
+export const autoCropEnabled = () => localStorage.getItem(AUTO_CROP_KEY) === 'on';
+export const setAutoCrop = (on: boolean) => localStorage.setItem(AUTO_CROP_KEY, on ? 'on' : 'off');
 
 export const scannerAvailable = () => scannerSupported() && autoCropEnabled();
 

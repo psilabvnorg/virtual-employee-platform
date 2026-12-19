@@ -113,7 +113,7 @@ export function DriveFolderPicker({ open, onCancel, onPick }: Props) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" onClick={onCancel}>
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center kb-lift" role="dialog" aria-modal="true" onClick={onCancel}>
       <div
         className="w-full max-w-md bg-surface rounded-t-3xl sm:rounded-3xl border border-muted flex flex-col max-h-[85dvh] safe-bottom"
         onClick={(e) => e.stopPropagation()}

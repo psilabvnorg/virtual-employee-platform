@@ -38,7 +38,7 @@ export function TabBar(_props: { active?: Tab } = {}) {
     ['settings', '/settings', t('nav_settings')],
   ];
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-20 bg-ink/95 backdrop-blur border-t border-muted safe-bottom">
+    <nav className="kb-hide fixed bottom-0 inset-x-0 z-20 bg-ink/95 backdrop-blur border-t border-muted safe-bottom">
       <div className="flex">
         {tabs.map(([key, path, label]) => {
           const on = key === active;

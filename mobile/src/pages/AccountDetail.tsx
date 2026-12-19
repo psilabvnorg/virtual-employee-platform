@@ -226,7 +226,7 @@ export default function AccountDetail() {
       </div>
 
       {/* Hai nút thêm thu/chi: luôn nằm ngay trên thanh tab */}
-      <div className="fixed inset-x-0 z-10 px-4 pt-3 pb-3 bg-gradient-to-t from-ink via-ink to-transparent" style={{ bottom: 'calc(56px + max(var(--sab), 8px))' }}>
+      <div className="kb-hide fixed inset-x-0 z-10 px-4 pt-3 pb-3 bg-gradient-to-t from-ink via-ink to-transparent" style={{ bottom: 'calc(56px + max(var(--sab), 8px))' }}>
         <div className="flex gap-3">
           <button
             type="button"

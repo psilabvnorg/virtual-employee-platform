@@ -416,7 +416,7 @@ export default function PdfTool() {
             </label>
 
             {/* Nút ghép luôn nằm ngay trên thanh tab, không phải cuộn xuống mới thấy. */}
-            <div className="sticky z-10 -mx-4 px-4 pt-3 pb-3 bg-gradient-to-t from-app via-app to-app/0" style={{ bottom: 'calc(4.5rem + var(--sab))' }}>
+            <div className="kb-stick sticky z-10 -mx-4 px-4 pt-3 pb-3 bg-gradient-to-t from-app via-app to-app/0" style={{ bottom: 'calc(4.5rem + var(--sab))' }}>
               <button type="button" onClick={makePdf} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base shadow-[0_12px_24px_-12px_rgb(var(--c-accent)/0.9)] active:opacity-80">
                 📄 {t('make_pdf')} ({t('pages', { count: n })})
               </button>
