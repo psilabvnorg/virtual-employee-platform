@@ -16,7 +16,6 @@ import {
   defaultVatOf,
   formatVnd,
   formatVndInput,
-  imagesToPdf,
   isValidYmd,
   labelOf,
   parseVnd,
@@ -28,10 +27,10 @@ import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { goBack, useBackInterceptor } from '../lib/back';
-import type { PageItem, PickedPdf } from '../lib/draft';
 import { docTypeLabel, useLang } from '../lib/labels';
 import { AccountPicker } from '../components/AccountPicker';
 import { DocAttach, DriveNamePreview } from '../components/DocAttach';
+import { type AttachedDoc, type CaptureStart, CaptureWindow, EMPTY_DOC, docToPdf, hasDoc, releaseDoc } from '../components/PageCapture';
 import {
   type NewCashFile,
   cachedCompany,
@@ -47,17 +46,6 @@ import {
 } from '../lib/cashbook';
 import { openExternal } from '../lib/labels';
 import { useTags } from '../lib/tags';
-
-
-/** Trang ảnh đã chụp / PDF đã chọn → một PDF (null nếu chưa đính kèm gì). */
-async function toPdf(pages: PageItem[], picked: PickedPdf | null, pageName: (n: number) => string, onProgress: (done: number, total: number) => void): Promise<Blob | null> {
-  if (picked) return picked.blob;
-  if (!pages.length) return null;
-  return imagesToPdf(
-    pages.map((p, i) => ({ blob: p.blob, rotate: p.rotate, name: pageName(i + 1) })),
-    { onProgress },
-  );
-}
 
 /**
  * ＋ Thu / ＋ Chi (sổ thu chi chung với web): loại, số tiền (đã gồm VAT), nội dung, ngày, người trả / nhận,
@@ -93,11 +81,11 @@ export default function CashTxNew() {
   const [askDelete, setAskDelete] = useState(false);
   const [vat, setVat] = useState(defaultVat);
   const [tag, setTag] = useState('');
-  const [pages, setPages] = useState<PageItem[]>([]);
-  const [picked, setPicked] = useState<PickedPdf | null>(null);
+  const [receipt, setReceipt] = useState<AttachedDoc>(EMPTY_DOC);
   // Hợp đồng / giấy tờ liên quan (tuỳ chọn)
-  const [cPages, setCPages] = useState<PageItem[]>([]);
-  const [cPicked, setCPicked] = useState<PickedPdf | null>(null);
+  const [contract, setContract] = useState<AttachedDoc>(EMPTY_DOC);
+  // Cửa sổ chụp đang mở cho giấy tờ nào
+  const [capture, setCapture] = useState<{ kind: 'receipt' | 'contract'; start?: CaptureStart } | null>(null);
   const [cType, setCType] = useState<string>('hop_dong');
   const [cName, setCName] = useState('');
   const [busy, setBusy] = useState('');
@@ -136,29 +124,17 @@ export default function CashTxNew() {
     setAccount(id);
   };
 
-  const pagesRef = useRef(pages);
-  pagesRef.current = [...pages, ...cPages];
-  useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+  const docsRef = useRef([receipt, contract]);
+  docsRef.current = [receipt, contract];
+  useEffect(() => () => docsRef.current.forEach(releaseDoc), []);
 
-  const attached = pages.length > 0 || !!picked || cPages.length > 0 || !!cPicked;
+  const attached = hasDoc(receipt) || hasDoc(contract);
   const dirty = !editing ? !!amount || !!memo.trim() || attached : attached;
   useBackInterceptor(() => {
     setAskDiscard(true);
     return true;
-  }, dirty && !askDiscard && !busy, true);
+  }, dirty && !askDiscard && !busy && !capture, true); // cửa sổ chụp đang mở: back chỉ đóng cửa sổ
 
-  async function addReceipt(fn: () => Promise<void>) {
-    setError('');
-    flushSync(() => setBusy(t('processing')));
-    try {
-      await fn();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(msg === 'not_pdf' ? t('not_pdf') : t('camera_failed', { msg }));
-    } finally {
-      setBusy('');
-    }
-  }
   function submit(e?: React.FormEvent) {
     e?.preventDefault();
     setError('');
@@ -173,11 +149,11 @@ export default function CashTxNew() {
     try {
       const pageName = (n: number) => t('page_n', { n });
       const progress = (done: number, total: number) => setBusy(t('making_pdf', { done, total }));
-      const receipt = await toPdf(pages, picked, pageName, progress);
-      const cPdf = await toPdf(cPages, cPicked, pageName, progress);
+      const receiptPdf = await docToPdf(receipt, pageName, progress);
+      const contractPdf = await docToPdf(contract, pageName, progress);
       const files: NewCashFile[] = [];
-      if (receipt) files.push({ kind: 'invoice', pdf: receipt });
-      if (cPdf) files.push({ kind: 'contract', pdf: cPdf, docType: cType, name: cName });
+      if (receiptPdf) files.push({ kind: 'invoice', pdf: receiptPdf });
+      if (contractPdf) files.push({ kind: 'contract', pdf: contractPdf, docType: cType, name: cName });
       setBusy(t('saving_tx'));
       const entry = {
         flow,
@@ -411,14 +387,14 @@ export default function CashTxNew() {
 
         <div>
           <span className="block text-sm text-dim mb-1.5">{t(editing ? 'cash_add_invoice' : 'receipt_optional')}</span>
-          <DocAttach pages={pages} setPages={setPages} picked={picked} setPicked={setPicked} run={addReceipt} />
+          <DocAttach doc={receipt} onChange={setReceipt} onOpen={(start) => setCapture({ kind: 'receipt', start })} />
         </div>
 
         <div>
           <span className="block text-sm text-dim mb-1.5">{t(editing ? 'cash_add_contract' : 'cash_contract')}</span>
           <p className="text-xs text-dim mb-2">{t('cash_contract_hint')}</p>
-          <DocAttach pages={cPages} setPages={setCPages} picked={cPicked} setPicked={setCPicked} run={addReceipt} />
-          {(cPages.length > 0 || !!cPicked) && (
+          <DocAttach doc={contract} onChange={setContract} onOpen={(start) => setCapture({ kind: 'contract', start })} />
+          {hasDoc(contract) && (
             <div className="space-y-3 mt-3">
               <div className="flex flex-wrap gap-2">
                 {CONTRACT_DOC_TYPES.map((k) => (
@@ -452,6 +428,17 @@ export default function CashTxNew() {
           {t('save')}
         </button>
       </div>
+
+      {capture && (
+        <CaptureWindow
+          title={t('capture_title')}
+          subtitle={t(capture.kind === 'receipt' ? 'cash_file_invoice_kind' : 'cash_file_contract_kind')}
+          doc={capture.kind === 'receipt' ? receipt : contract}
+          onChange={capture.kind === 'receipt' ? setReceipt : setContract}
+          start={capture.start}
+          onClose={() => setCapture(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={askDelete}

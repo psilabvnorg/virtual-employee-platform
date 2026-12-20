@@ -6,26 +6,12 @@ import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
+import { PageTools } from '../components/PageCapture';
 import { useBackInterceptor } from '../lib/back';
 import { pickFromGallery, takePages } from '../lib/capture';
 import { type PageItem, addPages, movePage, removePage, rotatePage, setPdf, useDraft } from '../lib/draft';
 import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 import { useOcr } from '../hooks/useOcr';
-
-function IconButton({ label, onClick, disabled, children, danger }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode; danger?: boolean }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={`w-12 h-12 rounded-xl flex items-center justify-center text-lg active:bg-fg/10 disabled:opacity-25 ${danger ? 'text-red-400' : 'text-fg'}`}
-    >
-      {children}
-    </button>
-  );
-}
 
 function PagePreview({ page, index, onClose }: { page: PageItem; index: number; onClose: () => void }) {
   const { t } = useTranslation();
@@ -119,12 +105,7 @@ export default function Review() {
                 <img src={p.url} alt={t('page_n', { n: i + 1 })} className="w-full h-full object-contain" style={{ rotate: `${p.rotate}deg` }} />
                 <span className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-0.5 rounded-full">{i + 1}</span>
               </button>
-              <div className="flex justify-between px-1">
-                <IconButton label={t('move_up')} onClick={() => movePage(p.id, -1)} disabled={i === 0}>←</IconButton>
-                <IconButton label={t('rotate')} onClick={() => rotatePage(p.id)}>⟳</IconButton>
-                <IconButton label={t('remove')} onClick={() => removePage(p.id)} danger>✕</IconButton>
-                <IconButton label={t('move_down')} onClick={() => movePage(p.id, 1)} disabled={i === n - 1}>→</IconButton>
-              </div>
+              <PageTools index={i} count={n} onMove={(d) => movePage(p.id, d)} onRotate={() => rotatePage(p.id)} onRemove={() => removePage(p.id)} />
             </li>
           ))}
         </ol>

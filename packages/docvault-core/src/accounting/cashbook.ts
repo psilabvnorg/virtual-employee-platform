@@ -556,6 +556,28 @@ export async function deleteCashTx(store: CashStore, company: CompanySettings, b
   });
 }
 
+const foldText = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+
+/**
+ * Tìm trong sổ thu chi theo tên (nội dung, đối tác, loại, số hoá đơn — không cần dấu) hoặc số tiền.
+ * Số tiền khớp từ chữ số đầu, có hay không có dấu ngăn nghìn: "1000", "1.000.000", "1 000 000đ" đều ra 1.000.000.
+ * Nhiều từ: khoản phải khớp mọi từ, vd. "xang 900".
+ */
+export function searchCash<T extends Pick<CashJournalRow, 'memo' | 'party' | 'type' | 'docNo' | 'amount'>>(rows: T[], query: string): T[] {
+  const q = foldText(query).trim();
+  if (!q) return rows;
+  const digits = (s: string) => s.replace(/\D/g, '');
+  const isMoney = (s: string) => /^\d[\d.,\s]*[d₫]?$/.test(s);
+  const whole = isMoney(q) ? digits(q) : '';
+  const words = q.split(/\s+/);
+  return rows.filter((r) => {
+    const amount = String(Math.round(Math.abs(r.amount)));
+    if (whole && amount.startsWith(whole)) return true;
+    const text = foldText([r.memo, r.party, r.type, r.docNo].filter(Boolean).join(' '));
+    return words.every((w) => text.includes(w) || (isMoney(w) && amount.startsWith(digits(w))));
+  });
+}
+
 export function cashTotals(rows: CashJournalRow[]): { thu: number; chi: number } {
   let thu = 0;
   let chi = 0;

@@ -1,111 +1,71 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type DocMeta, buildFileName, folderPath, isValidYmd } from 'docvault-core';
-import { pickFromGallery, pickPdf, takePages } from '../lib/capture';
-import type { PageItem, PickedPdf } from '../lib/draft';
 import { getStoredRoot } from '../lib/drive';
-import { openExternal } from '../lib/labels';
+import { ConfirmDialog } from './ConfirmDialog';
+import { type AttachedDoc, type CaptureStart, EMPTY_DOC, fmtSize, hasDoc, releaseDoc } from './PageCapture';
 
 /**
- * Đính kèm giấy tờ: chụp nhiều trang / chọn ảnh / chọn PDF (cùng cách lấy trang với luồng "Lưu tài liệu"), xem
- * trang đã chọn, bỏ từng trang. Dùng cho ảnh hoá đơn và hợp đồng khi nhập thu chi.
- * `run` bọc thao tác lấy ảnh (hiện "Đang xử lý…", báo lỗi camera) — do trang chứa quyết định.
+ * Đính kèm giấy tờ khi nhập thu chi. Chưa có gì: Chụp / Chọn ảnh / Chọn PDF — mở cửa sổ chụp (CaptureWindow, do trang
+ * chứa vẽ). Đã có: thẻ PDF (số trang, dung lượng) với nút thêm / sửa trang và bỏ.
  */
-export function DocAttach({
-  pages,
-  setPages,
-  picked,
-  setPicked,
-  run,
-  existingUrl,
-  viewLabel,
-}: {
-  pages: PageItem[];
-  setPages: React.Dispatch<React.SetStateAction<PageItem[]>>;
-  picked: PickedPdf | null;
-  setPicked: (p: PickedPdf | null) => void;
-  run: (fn: () => Promise<void>) => void;
-  /** Sửa khoản đã có giấy tờ: nút xem bản cũ (chọn mới thì thay) */
-  existingUrl?: string;
-  viewLabel?: string;
-}) {
+export function DocAttach({ doc, onChange, onOpen }: { doc: AttachedDoc; onChange: (d: AttachedDoc) => void; onOpen: (start?: CaptureStart) => void }) {
   const { t } = useTranslation();
-  const addPages = (list: PageItem[]) => {
-    if (!list.length) return;
-    setPicked(null);
-    setPages((x) => [...x, ...list]);
+  const [askClear, setAskClear] = useState(false);
+  const { pages, picked, pdf } = doc;
+  const clear = () => {
+    setAskClear(false);
+    releaseDoc(doc);
+    onChange(EMPTY_DOC);
   };
-  const shoot = () => run(async () => addPages(await takePages()));
-  const gallery = () => run(async () => addPages(await pickFromGallery()));
-  const pdf = () =>
-    run(async () => {
-      const f = await pickPdf();
-      if (!f) return;
-      setPages((x) => {
-        x.forEach((p) => URL.revokeObjectURL(p.url));
-        return [];
-      });
-      setPicked(f);
-    });
-  const removePage = (pid: string) =>
-    setPages((x) => {
-      const p = x.find((y) => y.id === pid);
-      if (p) URL.revokeObjectURL(p.url);
-      return x.filter((y) => y.id !== pid);
-    });
   const btn = 'min-h-[52px] bg-surface text-fg text-sm font-semibold rounded-2xl border border-muted active:opacity-80';
 
-  return (
-    <>
-      {existingUrl && !picked && !pages.length && (
-        <div className="flex items-center gap-2 mb-2">
-          <button type="button" onClick={() => openExternal(existingUrl)} className="min-h-[44px] px-4 rounded-2xl bg-surface border border-muted text-accent text-sm font-semibold">
-            📎 {viewLabel ?? t('cash_view_receipt')}
-          </button>
-          <span className="text-xs text-dim">{t('cash_replace_receipt')}</span>
-        </div>
-      )}
-      {picked ? (
-        <div className="bg-surface rounded-2xl p-3 flex items-center gap-3 border border-fg/5 mb-1">
-          <div className="w-10 h-12 rounded-md bg-red-600 text-white font-black flex items-center justify-center text-xs shrink-0">PDF</div>
-          <p className="text-fg text-sm truncate flex-1">{picked.name}</p>
-          <button type="button" onClick={() => setPicked(null)} className="tap rounded-xl text-red-400 active:bg-fg/10" aria-label={t('receipt_clear')}>
-            ✕
-          </button>
-        </div>
-      ) : (
-        pages.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
-            {pages.map((p, i) => (
-              <div key={p.id} className="relative shrink-0 w-20 h-24 rounded-xl overflow-hidden bg-surface border border-fg/10">
-                <img src={p.url} alt={t('page_n', { n: i + 1 })} className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={() => removePage(p.id)}
-                  aria-label={t('remove')}
-                  className="absolute top-0 right-0 w-9 h-9 flex items-center justify-center text-white bg-black/60 rounded-bl-xl text-sm"
-                >
-                  ✕
-                </button>
-                <span className="absolute bottom-0 inset-x-0 text-center text-[10px] bg-black/60 text-white">{i + 1}</span>
-              </div>
-            ))}
-          </div>
-        )
-      )}
+  if (!hasDoc(doc))
+    return (
       <div className="grid grid-cols-3 gap-2 mt-1">
-        <button type="button" onClick={shoot} className={btn}>
+        <button type="button" onClick={() => onOpen('camera')} className={btn}>
           📷 {t('receipt_take')}
         </button>
-        <button type="button" onClick={gallery} className={btn}>
+        <button type="button" onClick={() => onOpen('gallery')} className={btn}>
           🖼 {t('receipt_gallery')}
         </button>
-        <button type="button" onClick={pdf} className={btn}>
+        <button type="button" onClick={() => onOpen('pdf')} className={btn}>
           📎 {t('receipt_pdf')}
         </button>
       </div>
-      {pages.length > 0 && <p className="text-xs text-dim mt-2">{t('receipt_pages', { count: pages.length })}</p>}
-    </>
+    );
+
+  return (
+    <div className="bg-surface rounded-2xl p-3 border border-fg/5">
+      <div className="flex items-center gap-3">
+        {picked ? (
+          <div className="w-12 h-14 rounded-md bg-red-600 text-white font-black flex items-center justify-center text-xs shrink-0">PDF</div>
+        ) : (
+          <div className="relative w-12 h-14 rounded-md overflow-hidden bg-ink border border-fg/10 shrink-0">
+            <img src={pages[0].url} alt="" className="w-full h-full object-cover" style={{ rotate: `${pages[0].rotate}deg` }} />
+            {pdf && <span className="absolute bottom-0 inset-x-0 bg-red-600 text-white text-[9px] font-black text-center">PDF</span>}
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <p className="text-fg text-sm font-semibold truncate">{picked ? picked.name : t('pages', { count: pages.length })}</p>
+          <p className="text-dim text-xs">{picked ? fmtSize(picked.blob.size) : pdf ? `${t('attach_merged')} · ${fmtSize(pdf.size)}` : t('attach_merge_on_save')}</p>
+        </div>
+        <button type="button" onClick={() => (picked ? clear() : setAskClear(true))} className="tap rounded-xl text-red-400 active:bg-fg/10" aria-label={t(picked ? 'receipt_clear' : 'remove')}>
+          ✕
+        </button>
+      </div>
+      {!picked && (
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <button type="button" onClick={() => onOpen('camera')} className={btn}>
+            📷 {t('take_next')}
+          </button>
+          <button type="button" onClick={() => onOpen()} className={btn}>
+            ✏️ {t('attach_edit')}
+          </button>
+        </div>
+      )}
+      <ConfirmDialog open={askClear} title={t('attach_clear_title', { count: pages.length })} confirmLabel={t('remove')} danger onConfirm={clear} onCancel={() => setAskClear(false)} />
+    </div>
   );
 }
 

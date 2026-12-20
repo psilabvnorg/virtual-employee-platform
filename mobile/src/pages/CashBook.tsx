@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { type CashJournalRow, type SyncStatus, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals, formatVnd } from 'docvault-core';
+import { type CashJournalRow, type SyncStatus, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals, formatVnd, searchCash } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { fmtYmd, openExternal } from '../lib/labels';
@@ -58,11 +58,12 @@ export default function CashBook() {
   const [all, setAll] = useState(true); // mặc định xem Tất cả (không lọc tháng này)
   // Lọc theo tài khoản (task6.md §4): 'all' = tổng, '' = ngân hàng chưa gán
   const [acct, setAcct] = useState<string>('all');
+  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState('');
   const [askDemo, setAskDemo] = useState<'thu' | 'chi' | null>(null);
   const [flash, setFlash] = useState<string>((location.state as { flash?: string } | null)?.flash ?? '');
   const pending = usePendingDocs();
-  const data = book ? { company: book.company, rows: cashJournal(book) } : null;
+  const data = useMemo(() => (book ? { company: book.company, rows: cashJournal(book) } : null), [book]);
   const hasDemo = !!store && store.hasDemo();
 
   useEffect(() => {
@@ -102,7 +103,10 @@ export default function CashBook() {
   const sums = book ? cashAccountSummary(book, data?.rows ?? [], inPeriod) : [];
   const accSel = acct !== 'all' && sums.some((x) => x.id === acct) ? acct : 'all';
   const one = accSel === 'all' ? null : sums.find((x) => x.id === accSel);
-  const rows = accSel === 'all' ? inPeriod : inPeriod.filter((r) => r.accountId === accSel);
+  const inAccount = accSel === 'all' ? inPeriod : inPeriod.filter((r) => r.accountId === accSel);
+  // Ô tìm kiếm lọc tiếp trong kỳ + tài khoản đang chọn; tổng thu / chi tính theo kết quả tìm.
+  const searching = !!query.trim();
+  const rows = searchCash(inAccount, query);
   const { thu, chi } = cashTotals(rows);
   const accounts = book ? cashAccountList(book, { archived: true }) : [];
   const accLabel = (id: string | undefined) => (id === undefined ? '' : id === '' ? t('cash_account_unassigned') : cashAccountLabel(accounts.find((a) => a.id === id)));
@@ -192,6 +196,27 @@ export default function CashBook() {
           </div>
         )}
 
+        {data && data.rows.length > 0 && (
+          <div className="relative">
+            <input
+              type="search"
+              enterKeyHint="search"
+              autoCorrect="off"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              placeholder={t('cash_search')}
+              aria-label={t('cash_search')}
+              className="w-full min-h-[48px] bg-surface border border-muted rounded-2xl pl-4 pr-12 text-fg text-base focus:outline-none focus:border-accent [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} aria-label={t('cash_search_clear')} className="absolute right-0 inset-y-0 w-12 flex items-center justify-center text-dim active:text-fg">
+                ✕
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="bg-surface rounded-3xl p-4 border border-fg/5">
           {/* Công tắc 2 nấc: Tháng này | Tất cả — nấc đang chọn tô màu nhấn. */}
           <div role="tablist" className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-full bg-fg/5 border border-fg/10">
@@ -232,7 +257,7 @@ export default function CashBook() {
           )}
         </div>
 
-        {pending.length > 0 && (
+        {pending.length > 0 && !searching && (
           <div className="bg-surface rounded-3xl px-4 py-2 border border-amber-500/30">
             {pending.map((p) => (
               <div key={p.id} className="flex items-start gap-3 py-3 border-b border-fg/5 last:border-0">
@@ -259,7 +284,7 @@ export default function CashBook() {
               <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
             </div>
           )}
-          {data && !rows.length && <p className="text-dim text-sm py-6 text-center">{t('cash_empty')}</p>}
+          {data && !rows.length && <p className="text-dim text-sm py-6 text-center break-words">{searching ? t(all ? 'cash_search_none' : 'cash_search_none_month', { q: query.trim() }) : t('cash_empty')}</p>}
           {rows.slice(0, all ? 500 : 300).map((r) => (
             <Row key={r.id} r={r} />
           ))}
