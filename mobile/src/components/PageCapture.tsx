@@ -1,6 +1,6 @@
 // Khối giao diện chụp tài liệu dùng chung: luồng "Lưu tài liệu" (pages/Capture, pages/Review) và cửa sổ chụp khi nhập
 // thu chi (CaptureWindow) — sửa một chỗ, hai nơi giống nhau.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from './AppHeader';
@@ -33,8 +33,24 @@ export function PickedPdfCard({ picked }: { picked: PickedPdf }) {
   );
 }
 
+/** Ảnh một trang (object-contain) theo góc xoay: xoay ngang thì thu vừa khung, không bị cắt mép. */
+export function PageImage({ page, alt, className }: { page: PageItem; alt: string; className: string }) {
+  const ref = useRef<HTMLImageElement>(null);
+  const [scale, setScale] = useState(1);
+  const fit = () => {
+    const el = ref.current;
+    if (!el?.naturalWidth || !el.offsetWidth) return;
+    if (page.rotate % 180 === 0) return setScale(1);
+    const { offsetWidth: w, offsetHeight: h, naturalWidth: nw, naturalHeight: nh } = el;
+    const shown = Math.min(w / nw, h / nh);
+    setScale(Math.min(w / nh, h / nw) / shown);
+  };
+  useLayoutEffect(fit, [page.url, page.rotate, className]);
+  return <img ref={ref} src={page.url} alt={alt} onLoad={fit} className={`object-contain ${className}`} style={{ rotate: `${page.rotate}deg`, scale: String(scale) }} />;
+}
+
 /** Xem nhanh một trang (mặc định trang vừa chụp) + dải ảnh nhỏ. Có `onSelect` thì bấm ảnh nhỏ để xem trang đó. */
-export function CapturedPages({ pages, selected, onSelect, tools }: { pages: PageItem[]; selected?: number; onSelect?: (i: number) => void; tools?: React.ReactNode }) {
+export function CapturedPages({ pages, selected, onSelect, tools, previewClass = 'max-h-[40vh]' }: { previewClass?: string; pages: PageItem[]; selected?: number; onSelect?: (i: number) => void; tools?: React.ReactNode }) {
   const { t } = useTranslation();
   const cur = selected ?? pages.length - 1;
   const page = pages[cur];
@@ -48,7 +64,7 @@ export function CapturedPages({ pages, selected, onSelect, tools }: { pages: Pag
   return (
     <>
       <div className="relative rounded-3xl overflow-hidden bg-surface">
-        <img src={page.url} alt={t('page_n', { n: cur + 1 })} className="w-full max-h-[48vh] object-contain" style={{ rotate: `${page.rotate}deg` }} />
+        <PageImage page={page} alt={t('page_n', { n: cur + 1 })} className={`w-full ${previewClass}`} />
         <span className="absolute top-3 left-3 bg-black/70 text-white text-xs font-semibold px-2.5 py-1 rounded-full">{t('page_n', { n: cur + 1 })}</span>
       </div>
       {tools}
@@ -80,14 +96,12 @@ export function CaptureButtons({ hasPages, onShoot, onGallery, onPdf, onDone }: 
   if (hasPages)
     return (
       <>
-        <div className="flex gap-3">
-          <button type="button" onClick={onShoot} className="flex-1 min-h-[56px] bg-surface text-fg font-semibold rounded-2xl text-sm active:opacity-80 border border-muted">
-            📷 {t('take_next')}
-          </button>
-          <button type="button" onClick={onDone} className="flex-1 min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-sm active:opacity-80">
-            ✓ {t('done_capturing')}
-          </button>
-        </div>
+        <button type="button" onClick={onShoot} className="w-full min-h-[60px] bg-accent/15 text-accent font-bold rounded-2xl text-lg active:opacity-80 border-2 border-accent">
+          📷 {t('take_next')}
+        </button>
+        <button type="button" onClick={onDone} className="w-full min-h-[56px] bg-accent text-on-accent font-bold rounded-2xl text-base active:opacity-80">
+          ✓ {t('done_capturing')}
+        </button>
         <button type="button" onClick={onGallery} className="w-full min-h-[48px] text-fg2 text-sm font-medium rounded-2xl active:bg-fg/5">
           🖼 {t('pick_gallery')}
         </button>

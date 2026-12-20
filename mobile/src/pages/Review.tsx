@@ -6,7 +6,7 @@ import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
-import { PageTools } from '../components/PageCapture';
+import { PageImage, PageTools } from '../components/PageCapture';
 import { useBackInterceptor } from '../lib/back';
 import { pickFromGallery, takePages } from '../lib/capture';
 import { type PageItem, addPages, movePage, removePage, rotatePage, setPdf, useDraft } from '../lib/draft';
@@ -24,7 +24,9 @@ function PagePreview({ page, index, onClose }: { page: PageItem; index: number; 
     <div className="fixed inset-x-0 top-0 bottom-tabbar z-40 bg-ink flex flex-col">
       <AppHeader title={t('page_n', { n: index + 1 })} onBack={onClose} />
       <div className="flex-1 overflow-y-auto px-4 pb-6">
-        <img src={page.url} alt="" className="w-full rounded-2xl object-contain max-h-[60vh] bg-surface" style={{ rotate: `${page.rotate}deg` }} />
+        <div className="rounded-2xl overflow-hidden bg-surface">
+          <PageImage page={page} alt="" className="w-full max-h-[60vh]" />
+        </div>
         <button
           type="button"
           onClick={() => scan(page.blob, page.rotate)}
@@ -102,7 +104,7 @@ export default function Review() {
           {draft.pages.map((p, i) => (
             <li key={p.id} className="bg-surface rounded-2xl overflow-hidden border border-fg/5">
               <button type="button" onClick={() => setPreview(i)} className="relative block w-full aspect-[3/4] bg-black">
-                <img src={p.url} alt={t('page_n', { n: i + 1 })} className="w-full h-full object-contain" style={{ rotate: `${p.rotate}deg` }} />
+                <PageImage page={p} alt={t('page_n', { n: i + 1 })} className="w-full h-full" />
                 <span className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-0.5 rounded-full">{i + 1}</span>
               </button>
               <PageTools index={i} count={n} onMove={(d) => movePage(p.id, d)} onRotate={() => rotatePage(p.id)} onRemove={() => removePage(p.id)} />

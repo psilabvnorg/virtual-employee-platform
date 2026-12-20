@@ -64,7 +64,7 @@ export default function Capture() {
   const subtitle = [categoryLabel(draft.category, lang), docTypeLabel(draft.docType, lang)].filter(Boolean).join(' · ');
 
   return (
-    <div className="min-h-dvh bg-ink flex flex-col pb-tabbar">
+    <div className="h-dvh bg-ink flex flex-col pb-tabbar">
       <AppHeader
         subtitle={subtitle}
         title={t('capture_title')}
@@ -72,11 +72,11 @@ export default function Capture() {
         right={<PageCountBadge count={draft.pages.length} />}
       />
 
-      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-2">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-2">
         <StepProgress current={2} done={{ 1: subtitle }} />
         {error && <p className="mb-3 text-red-400 text-sm bg-red-500/10 rounded-xl px-3 py-2 break-words">{error}</p>}
 
-        {draft.picked ? <PickedPdfCard picked={draft.picked} /> : <CapturedPages pages={draft.pages} />}
+        {draft.picked ? <PickedPdfCard picked={draft.picked} /> : <CapturedPages pages={draft.pages} previewClass={draft.pages.length > 1 ? 'max-h-[30vh]' : 'max-h-[38vh]'} />}
       </div>
 
       <div className="px-4 pt-3 pb-4 space-y-3 bg-ink">
