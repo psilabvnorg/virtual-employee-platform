@@ -11,6 +11,7 @@ public class NativeOcrPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "NativeOcr"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "recognize", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "detectDocument", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "supportedLanguages", returnType: CAPPluginReturnPromise)
     ]
 
@@ -21,10 +22,11 @@ public class NativeOcrPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["languages": langs, "engine": "vision"])
     }
 
-    @objc func recognize(_ call: CAPPluginCall) {
+    /// Ảnh base64 trong tham số "image"; tự báo lỗi và trả nil nếu thiếu / hỏng.
+    private func inputImage(_ call: CAPPluginCall) -> (image: UIImage, cgImage: CGImage)? {
         guard var b64 = call.getString("image"), !b64.isEmpty else {
-            call.reject("Thiếu ảnh để nhận dạng chữ.")
-            return
+            call.reject("Thiếu ảnh.")
+            return nil
         }
         if b64.hasPrefix("data:"), let comma = b64.firstIndex(of: ",") {
             b64 = String(b64[b64.index(after: comma)...])
@@ -33,8 +35,38 @@ public class NativeOcrPlugin: CAPPlugin, CAPBridgedPlugin {
               let image = UIImage(data: data),
               let cgImage = image.cgImage else {
             call.reject("Không đọc được ảnh.")
-            return
+            return nil
         }
+        return (image, cgImage)
+    }
+
+    /// Tìm tờ giấy trong ảnh → { corners: [[x, y] × 4], confidence } (0..1, gốc trên trái); corners rỗng = không thấy.
+    @objc func detectDocument(_ call: CAPPluginCall) {
+        guard let (image, cgImage) = inputImage(call) else { return }
+        let orientation = NativeOcrPlugin.cgOrientation(image.imageOrientation)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNDetectDocumentSegmentationRequest()
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                call.reject("Không nhận được mép giấy: \(error.localizedDescription)", nil, error)
+                return
+            }
+            guard let doc = request.results?.first else {
+                call.resolve(["corners": [[Double]]()])
+                return
+            }
+            // Toạ độ Vision: gốc ở góc dưới trái → lật trục y.
+            let corners: [[Double]] = [doc.topLeft, doc.topRight, doc.bottomRight, doc.bottomLeft].map {
+                [Double($0.x), 1 - Double($0.y)]
+            }
+            call.resolve(["corners": corners, "confidence": Double(doc.confidence)])
+        }
+    }
+
+    @objc func recognize(_ call: CAPPluginCall) {
+        guard let (image, cgImage) = inputImage(call) else { return }
         let orientation = NativeOcrPlugin.cgOrientation(image.imageOrientation)
         let wanted = call.getArray("languages", String.self) ?? ["vi-VN", "en-US"]
 

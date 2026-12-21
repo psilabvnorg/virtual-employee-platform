@@ -1,6 +1,7 @@
 export * from './taxonomy.ts';
 export * from './naming.ts';
 export * from './pdf.ts';
+export * from './crop.ts';
 export * from './drive.ts';
 export * from './members.ts';
 export * from './tags.ts';

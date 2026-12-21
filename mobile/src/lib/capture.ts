@@ -1,65 +1,43 @@
 // Lấy trang tài liệu từ camera, thư viện ảnh hoặc chọn file PDF có sẵn.
-// Chụp: máy quét tài liệu của hệ điều hành (iOS: VisionKit, Android: ML Kit Document Scanner — qua
-// @capgo/capacitor-document-scanner) tự nhận khung giấy, cắt bỏ nền, làm phẳng trang chụp nghiêng, chụp nhiều trang.
-// Máy không có máy quét (web / PWA, Android không có Google Play services…) → chụp ảnh thường như trước.
+// Chụp: luôn là camera thường, người dùng bấm mới chụp. Bật "Tự cắt trang khi chụp" (mặc định) thì chụp xong hiện màn
+// chỉnh khung giấy của app (lib/crop) rồi cắt nền, làm phẳng; tắt thì giữ nguyên cả ảnh.
+// Không dùng máy quét của hệ điều hành (VisionKit / ML Kit): chúng tự chụp khi thấy giấy và app không tắt được.
 import { Camera, MediaTypeSelection, type MediaResult } from '@capacitor/camera';
-import { Capacitor } from '@capacitor/core';
-import { DocumentScanner, ResponseType, ScannerMode } from '@capgo/capacitor-document-scanner';
 import { isPdfBytes, readExifDateFromBlob, toYmd } from 'docvault-core';
+import { askCrop } from './crop';
 import { type PageItem, type PickedPdf, makePage } from './draft';
 
 const isCancel = (err: unknown) => /cancel/i.test(err instanceof Error ? err.message : String(err));
 
-/** Lần trước máy quét báo không dùng được trên máy này → khỏi thử lại trong phiên. */
-let scannerBroken = false;
-/** Máy quét có trên thiết bị này không (app native; web / PWA thì không). */
-export const scannerSupported = () => Capacitor.isNativePlatform() && !scannerBroken;
-
-// Cài đặt "Tự cắt trang khi chụp" (Cài đặt → Chụp tài liệu). Mặc định BẬT; tắt thì nút Chụp mở camera thường
-// (giữ nguyên cả ảnh, không cắt nền).
+// Cài đặt "Tự cắt trang khi chụp" (Cài đặt → Chụp tài liệu). Mặc định BẬT; chỉ tắt khi người dùng tự tắt (giá trị 'off').
 const AUTO_CROP_KEY = 'doc-vault-auto-crop';
-// Mặc định TẮT: chỉ bật khi người dùng tự bật trong Cài đặt (giá trị 'on').
-export const autoCropEnabled = () => localStorage.getItem(AUTO_CROP_KEY) === 'on';
+export const autoCropEnabled = () => localStorage.getItem(AUTO_CROP_KEY) !== 'off';
 export const setAutoCrop = (on: boolean) => localStorage.setItem(AUTO_CROP_KEY, on ? 'on' : 'off');
 
-export const scannerAvailable = () => scannerSupported() && autoCropEnabled();
-
-/**
- * Quét tài liệu: trả về các trang đã cắt nền / làm phẳng ([] nếu người dùng huỷ),
- * hoặc null nếu máy quét không dùng được (gọi chụp thường thay thế).
- */
-async function scanPages(): Promise<PageItem[] | null> {
-  if (!scannerAvailable()) return null;
-  try {
-    const { scannedImages, status } = await DocumentScanner.scanDocument({
-      croppedImageQuality: 90,
-      letUserAdjustCrop: true,
-      maxNumDocuments: 24,
-      responseType: ResponseType.ImageFilePath,
-      scannerMode: ScannerMode.Full, // Android: thêm lọc ảnh + ML xoá vết bẩn, ngón tay; iOS bỏ qua
-    });
-    if (status === 'cancel' || !scannedImages?.length) return [];
-    const today = toYmd(new Date());
-    const pages: PageItem[] = [];
-    for (const path of scannedImages) {
-      const blob = await (await fetch(Capacitor.convertFileSrc(path))).blob();
-      if (blob.size) pages.push(makePage(blob, today, 'camera'));
-    }
-    return pages;
-  } catch (err) {
-    if (isCancel(err)) return [];
-    console.warn('[scanner] không dùng được, chuyển sang chụp thường:', err);
-    scannerBroken = true;
-    return null;
-  }
-}
-
-/** Nút "Chụp": máy quét tài liệu (nhiều trang, tự cắt nền) nếu đang bật; tắt / không có thì chụp một ảnh thường. */
+/** Nút "Chụp": đang bật tự cắt thì chụp + chỉnh khung giấy, được nhiều trang liên tiếp; tắt thì chụp một ảnh thường. */
 export async function takePages(): Promise<PageItem[]> {
-  const scanned = await scanPages();
-  if (scanned) return scanned;
+  if (autoCropEnabled()) return cropPages();
   const p = await takePage();
   return p ? [p] : [];
+}
+
+/** Chụp → chỉnh khung → "Chụp trang tiếp" thì lặp lại. Huỷ camera / bỏ ảnh: dừng, giữ các trang đã xong. */
+async function cropPages(): Promise<PageItem[]> {
+  const pages: PageItem[] = [];
+  for (let n = 1; ; n++) {
+    let shot: PageItem | null;
+    try {
+      shot = await takePage();
+    } catch (err) {
+      if (pages.length) return pages; // lỗi camera ở trang sau: không làm mất các trang trước
+      throw err;
+    }
+    if (!shot) return pages;
+    URL.revokeObjectURL(shot.url);
+    const { blob, more } = await askCrop(shot.blob, n);
+    if (blob) pages.push(makePage(blob, shot.date, 'camera'));
+    if (!more) return pages;
+  }
 }
 
 async function blobOf(result: MediaResult): Promise<Blob | null> {

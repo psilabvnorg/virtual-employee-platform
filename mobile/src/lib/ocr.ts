@@ -8,9 +8,11 @@ import { loadPdfJs } from './compress';
 
 interface NativeOcrPlugin {
   recognize(o: { image: string; languages?: string[] }): Promise<{ text: string; engine: string; languages?: string[] }>;
+  /** iOS: 4 góc tờ giấy, toạ độ 0..1 gốc trên trái; corners rỗng = không thấy giấy. */
+  detectDocument(o: { image: string }): Promise<{ corners: [number, number][]; confidence?: number }>;
 }
 
-const NativeOcr = registerPlugin<NativeOcrPlugin>('NativeOcr');
+export const NativeOcr = registerPlugin<NativeOcrPlugin>('NativeOcr');
 
 export const nativeOcrAvailable = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativeOcr');
 
@@ -29,11 +31,11 @@ export interface OcrProgress {
 const MAX_SIDE = 3000;
 
 /** Ảnh → JPEG base64 đã xoay đúng chiều và thu nhỏ. */
-async function toJpegBase64(img: OcrImage): Promise<string> {
+export async function toJpegBase64(img: OcrImage, maxSide = MAX_SIDE): Promise<string> {
   const bmp = await createImageBitmap(img.blob); // trình duyệt / WebView tự xoay theo EXIF
   const rot = (((img.rotate ?? 0) % 360) + 360) % 360;
   const swap = rot === 90 || rot === 270;
-  const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * scale);
   const h = Math.round(bmp.height * scale);
   const canvas = document.createElement('canvas');

@@ -17,6 +17,7 @@ import Onboard from './pages/Onboard';
 import CashBook from './pages/CashBook';
 import CashTxNew from './pages/CashTxNew';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { CropHost } from './components/CropEditor';
 import { TabBar } from './components/TabBar';
 import { goBack, runInterceptors } from './lib/back';
 import { useAutoDrain } from './hooks/useOfflineQueue';
@@ -96,6 +97,7 @@ export default function App() {
       </Routes>
       {/* Thanh 4 nút luôn ở dưới cùng (trừ màn giới thiệu lần đầu) */}
       {onboarded && pathname !== '/onboard' && <TabBar />}
+      <CropHost />
       <ConfirmDialog
         open={askExit}
         title={t('exit_title')}

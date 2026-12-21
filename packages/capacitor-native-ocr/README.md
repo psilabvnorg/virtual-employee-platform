@@ -13,4 +13,7 @@ const NativeOcr = registerPlugin<{ recognize(o: { image: string; languages?: str
 const { text } = await NativeOcr.recognize({ image: base64Jpeg });
 ```
 
+Chỉ iOS: `NativeOcr.detectDocument({ image })` → `{ corners: [[x, y] × 4], confidence }` — 4 góc tờ giấy trong ảnh (Vision
+`VNDetectDocumentSegmentationRequest`, toạ độ 0..1 gốc trên trái), rỗng nếu không thấy. Dùng trong `mobile/src/lib/crop.ts`.
+
 App dùng qua `mobile/src/lib/ocr.ts`. Sau khi sửa code native: `npx cap sync` trong `mobile/`.

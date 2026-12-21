@@ -5,7 +5,7 @@ import { DEFAULT_ROOT_NAME } from 'docvault-core';
 import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogleAuth';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
-import { autoCropEnabled, scannerSupported, setAutoCrop } from '../lib/capture';
+import { autoCropEnabled, setAutoCrop } from '../lib/capture';
 import { AccountList } from '../components/AccountPicker';
 import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, useBook } from '../lib/cashbook';
 import { trashDrivePdfs, wipeBookData } from '../lib/wipe';
@@ -205,7 +205,6 @@ export default function Settings() {
                 <span className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${autoCrop ? 'translate-x-6' : ''}`} />
               </button>
             </div>
-            {!scannerSupported() && <p className="text-amber-300 text-xs mt-3">{t('auto_crop_unsupported')}</p>}
           </div>
         </section>
 
