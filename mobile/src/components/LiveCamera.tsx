@@ -1,5 +1,6 @@
 // Màn ngắm chụp tài liệu: camera ngay trong app, khung màu bám theo tờ giấy, người dùng BẤM mới chụp (không tự chụp).
-// Chụp xong → CropEditor với khung đã nhận. Không mở được camera ở đây → lib/capture dùng camera của hệ điều hành.
+// Chụp xong → CropEditor với khung đã nhận. Không mở được camera ở đây → báo lý do, cho dùng camera của hệ điều hành
+// (máy không có camera nào, vd. máy tính để bàn: chuyển luôn).
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Quad } from 'docvault-core';
@@ -30,6 +31,8 @@ function LiveCamera({ req }: { req: ShotRequest }) {
   const [quad, setQuad] = useState<Quad | null>(null);
   const [torch, setTorch] = useState<boolean | null>(null); // null = máy không có / không điều khiển được
   const [shooting, setShooting] = useState(false);
+  const [fail, setFail] = useState(''); // lý do không mở được camera
+  const [attempt, setAttempt] = useState(0);
 
   const cancel = () => req.resolve(null);
   useBackInterceptor(() => {
@@ -63,8 +66,11 @@ function LiveCamera({ req }: { req: ShotRequest }) {
         v.srcObject = stream;
         await v.play().catch(() => undefined); // iOS: autoplay + playsInline tự phát
       } catch (err) {
-        console.warn('[camera] không mở được trong app, dùng camera hệ điều hành:', err);
-        if (live) req.resolve('unavailable');
+        console.warn('[camera] không mở được trong app:', err);
+        const name = err instanceof Error ? err.name : '';
+        if (!live) return;
+        if (name === 'NotFoundError') req.resolve('unavailable');
+        else setFail(err instanceof Error ? `${name}: ${err.message}` : String(err));
       } finally {
         opening = false;
       }
@@ -80,7 +86,17 @@ function LiveCamera({ req }: { req: ShotRequest }) {
       document.removeEventListener('visibilitychange', onVisible);
       stop();
     };
-  }, [req]);
+  }, [req, attempt]);
+
+  // Xin được camera nhưng mãi không có hình
+  useEffect(() => {
+    if (size.w || fail) return;
+    const id = setTimeout(() => {
+      const v = video.current;
+      setFail(`no picture (track ${track.current?.readyState ?? 'none'}, video ${v?.readyState ?? '-'}${v?.paused ? ', paused' : ''})`);
+    }, 12000);
+    return () => clearTimeout(id);
+  }, [size.w, fail, attempt]);
 
   // Nhận giấy liên tục
   useEffect(() => {
@@ -154,7 +170,7 @@ function LiveCamera({ req }: { req: ShotRequest }) {
           ✕
         </button>
         <p className="flex-1 text-center text-sm font-semibold" aria-live="polite">
-          {size.w ? t(quad ? 'live_found' : 'live_looking') : t('live_opening')}
+          {fail ? '' : size.w ? t(quad ? 'live_found' : 'live_looking') : t('live_opening')}
         </p>
         {torch === null ? (
           <span className="w-12" />
@@ -179,13 +195,33 @@ function LiveCamera({ req }: { req: ShotRequest }) {
             />
           </svg>
         )}
+        {fail && (
+          <div className="absolute inset-0 bg-black flex flex-col items-center justify-center gap-3 px-6 text-center" role="alert">
+            <p className="font-bold">{t('live_failed')}</p>
+            <p className="text-sm text-white/70 break-words select-text">{fail}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setFail('');
+                setSize({ w: 0, h: 0 });
+                setAttempt((n) => n + 1);
+              }}
+              className="w-full min-h-[52px] rounded-2xl bg-white/10 font-semibold mt-3"
+            >
+              {t('try_again')}
+            </button>
+            <button type="button" onClick={() => req.resolve('unavailable')} className="w-full min-h-[52px] rounded-2xl bg-accent text-on-accent font-bold">
+              {t('live_system')}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="flex justify-center py-5">
         <button
           type="button"
           onClick={shoot}
-          disabled={!size.w || shooting}
+          disabled={!size.w || shooting || !!fail}
           aria-label={t('live_shoot')}
           className={`w-[76px] h-[76px] rounded-full border-4 p-1 active:scale-95 transition disabled:opacity-40 ${quad ? 'border-accent' : 'border-white'}`}
         >

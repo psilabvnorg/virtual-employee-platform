@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_ROOT_NAME } from 'docvault-core';
@@ -37,6 +39,10 @@ export default function Settings() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [autoCrop, setAutoCropState] = useState(autoCropEnabled);
+  const [build, setBuild] = useState(''); // số bản build trong app (TestFlight), để biết máy đang chạy bản nào
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) CapApp.getInfo().then((i) => setBuild(i.build)).catch(() => undefined);
+  }, []);
   // Sổ thu chi / kế toán chung với web: thuế GTGT mặc định, đồng bộ, dữ liệu mẫu, xoá toàn bộ dữ liệu.
   const { store, book, status } = useBook();
   const vat = defaultVatOf(book?.company ?? cachedCompany());
@@ -381,7 +387,7 @@ export default function Settings() {
           <div className="bg-surface rounded-2xl p-4 divide-y divide-muted">
             <div className="flex justify-between items-center pb-2">
               <span className="text-dim text-sm">{t('version')}</span>
-              <span className="text-fg2 text-xs font-mono">{APP_VERSION}</span>
+              <span className="text-fg2 text-xs font-mono">{APP_VERSION}{build && ` (${build})`}</span>
             </div>
             <button type="button" onClick={() => openExternal('https://psilabvnorg.github.io/virtual-employee-platform/privacy-policy.html')} className="block w-full text-left pt-2 min-h-[44px] text-accent text-sm underline-offset-2 underline">
               {t('privacy_policy')}

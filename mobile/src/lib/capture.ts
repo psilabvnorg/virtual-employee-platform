@@ -1,9 +1,13 @@
 // Lấy trang tài liệu từ camera, thư viện ảnh hoặc chọn file PDF có sẵn.
-// Chụp: người dùng luôn phải bấm mới chụp. Bật "Tự cắt trang khi chụp" (mặc định): camera trong app có khung bám theo tờ
-// giấy (components/LiveCamera) → màn chỉnh 4 góc (components/CropEditor) → cắt nền, làm phẳng. Tắt: camera của hệ điều
-// hành, giữ nguyên cả ảnh.
-// Không dùng máy quét của hệ điều hành (VisionKit / ML Kit): chúng tự chụp khi thấy giấy và app không tắt được.
+// Chụp khi bật "Tự cắt trang khi chụp" (mặc định):
+//   - iOS: máy quét tài liệu của Apple (VisionKit, qua @capgo/capacitor-document-scanner). Nó tự chụp khi thấy giấy và
+//     app không tắt được bằng API công khai; camera trong app (dưới đây) thì không mở được trên iPhone thật (2026-12-21).
+//   - Android / web: camera trong app có khung bám theo tờ giấy, bấm mới chụp (components/LiveCamera) → chỉnh 4 góc
+//     (components/CropEditor) → cắt nền, làm phẳng.
+// Tắt: camera của hệ điều hành, giữ nguyên cả ảnh.
 import { Camera, MediaTypeSelection, type MediaResult } from '@capacitor/camera';
+import { Capacitor } from '@capacitor/core';
+import { DocumentScanner, ResponseType } from '@capgo/capacitor-document-scanner';
 import { isPdfBytes, readExifDateFromBlob, toYmd } from 'docvault-core';
 import { type ShotResult, askCrop, askShot } from './crop';
 import { type PageItem, type PickedPdf, makePage } from './draft';
@@ -17,9 +21,34 @@ export const setAutoCrop = (on: boolean) => localStorage.setItem(AUTO_CROP_KEY, 
 
 /** Nút "Chụp": đang bật tự cắt thì chụp + chỉnh khung giấy, được nhiều trang liên tiếp; tắt thì chụp một ảnh thường. */
 export async function takePages(): Promise<PageItem[]> {
-  if (autoCropEnabled()) return cropPages();
+  if (autoCropEnabled()) return (await scanPages()) ?? cropPages();
   const p = await takePage();
   return p ? [p] : [];
+}
+
+/** iOS: quét bằng máy quét của Apple ([] nếu người dùng huỷ); null = không phải iOS hoặc máy quét không dùng được. */
+async function scanPages(): Promise<PageItem[] | null> {
+  if (Capacitor.getPlatform() !== 'ios') return null;
+  try {
+    const { scannedImages, status } = await DocumentScanner.scanDocument({
+      croppedImageQuality: 90,
+      letUserAdjustCrop: true,
+      maxNumDocuments: 24,
+      responseType: ResponseType.ImageFilePath,
+    });
+    if (status === 'cancel' || !scannedImages?.length) return [];
+    const today = toYmd(new Date());
+    const pages: PageItem[] = [];
+    for (const path of scannedImages) {
+      const blob = await (await fetch(Capacitor.convertFileSrc(path))).blob();
+      if (blob.size) pages.push(makePage(blob, today, 'camera'));
+    }
+    return pages;
+  } catch (err) {
+    if (isCancel(err)) return [];
+    console.warn('[scanner] máy quét của Apple lỗi, dùng camera trong app:', err);
+    return null;
+  }
 }
 
 /** Chụp → chỉnh khung → "Chụp trang tiếp" thì lặp lại. Huỷ camera / bỏ ảnh: dừng, giữ các trang đã xong. */
