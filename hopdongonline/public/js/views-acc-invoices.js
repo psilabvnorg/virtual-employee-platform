@@ -323,18 +323,20 @@ async function viewAccInvoices(root, params, query) {
  *   ③ hạch toán: engine tự định khoản → bảng cân đối kế toán, kết quả kinh doanh, tờ khai thuế.
  */
 /** Khối chọn trang chứng từ (docPagesPicker của "Lưu tài liệu") + xem trước trang 1. Trả về picker (+ dispose). */
-function accPagesView(pagesEl, viewEl, onAdd = () => {}) {
+function accPagesView(pagesEl, viewEl, onAdd = () => {}, { multiPdf = false } = {}) {
   let viewUrl = '';
   const free = () => {
     if (viewUrl) URL.revokeObjectURL(viewUrl);
     viewUrl = '';
   };
   const pk = docPagesPicker(pagesEl, {
+    multiPdf,
     onChange: (reason) => {
       free();
       viewEl.classList.toggle('hidden', !pk.hasContent());
-      if (pk.picked) {
-        viewUrl = URL.createObjectURL(pk.picked);
+      const shown = pk.picked || pk.pdfs[pk.pdfs.length - 1]; // nhiều PDF: xem file chọn sau cùng
+      if (shown) {
+        viewUrl = URL.createObjectURL(shown);
         viewEl.innerHTML = `<iframe title="Chứng từ" src="${viewUrl}"></iframe>`;
       } else if (pk.items.length) {
         const it = pk.items[0];
@@ -1344,9 +1346,9 @@ function accSimpleTxModal(a, flow, edit = null) {
   accBindMoney(form);
   const pk = accPagesView(el('pages'), el('view'), () => {
     if (!form.amount.value || form.amount.value === '0') form.amount.focus();
-  });
+  }, { multiPdf: true });
   // Hợp đồng / giấy tờ liên quan: cùng ô kéo thả / dán ảnh như hoá đơn
-  const cpk = accPagesView(el('cpages'), el('cview'), () => renderName());
+  const cpk = accPagesView(el('cpages'), el('cview'), () => renderName(), { multiPdf: true });
   const cType = $('[name=cType]', m.el);
   const cName = $('[name=cName]', m.el);
   // File đã đính kèm (sửa): mở / bỏ khỏi khoản — bỏ ngay, đồng bộ sang điện thoại; file trên Drive giữ nguyên.
@@ -1494,16 +1496,19 @@ function accSimpleTxModal(a, flow, edit = null) {
         for (const [kind, p, meta] of [['invoice', pk, () => metaOf(input)], ['contract', cpk, () => contractMetaOf(input)]]) {
           if (!p.hasContent()) continue;
           btn.textContent = 'Đang ghép PDF…';
-          const blob = (await p.toPdf({ onProgress: (i, n) => (btn.textContent = `Đang ghép trang ${i}/${n}…`) })).blob;
-          btn.textContent = kind === 'contract' ? 'Đang lưu hợp đồng…' : 'Đang lưu hồ sơ…';
-          const up = await a.ctx.drive.uploadDoc({
-            rootId: a.ctx.rootId,
-            meta: meta(),
-            pdf: blob,
-            description: `Thu chi · ${flow} — ${input.memo}${kind === 'contract' ? ' (hợp đồng / giấy tờ liên quan)' : ''}`,
-            extraAppProperties: { ketoan_tc: input.id },
-          });
-          uploads.push({ kind, url: up.webViewLink, name: up.name, docType: kind === 'contract' ? cType.value : undefined });
+          const docs = await p.toDocs({ onProgress: (i, n) => (btn.textContent = `Đang ghép trang ${i}/${n}…`) });
+          for (const [n, blob] of docs.entries()) {
+            const nth = docs.length > 1 ? ` ${n + 1}/${docs.length}` : '';
+            btn.textContent = `${kind === 'contract' ? 'Đang lưu hợp đồng' : 'Đang lưu hồ sơ'}${nth}…`;
+            const up = await a.ctx.drive.uploadDoc({
+              rootId: a.ctx.rootId,
+              meta: meta(),
+              pdf: blob,
+              description: `Thu chi · ${flow} — ${input.memo}${kind === 'contract' ? ' (hợp đồng / giấy tờ liên quan)' : ''}`,
+              extraAppProperties: { ketoan_tc: input.id },
+            });
+            uploads.push({ kind, url: up.webViewLink, name: up.name, docType: kind === 'contract' ? cType.value : undefined });
+          }
         }
         btn.textContent = 'Đang ghi sổ…';
         if (edit) {

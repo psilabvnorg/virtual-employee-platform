@@ -149,6 +149,22 @@ try {
   assert.deepEqual(await page.evaluate(() => ACC.book.store.rows('cashFiles').map((f) => f.kind)), ['invoice']);
   await page.click('.modal .x');
 
+  // ---------- chọn 2 file PDF cùng lúc: cả hai được lưu, mỗi file một đính kèm; "Bỏ chọn" bỏ đúng file ----------
+  await page.click('[data-el=list] tr[data-edit]');
+  await waitText('Thêm hoá đơn / chứng từ', '.modal');
+  const pick = await page.$('.modal [data-el=pages] input[type=file]');
+  await pick.uploadFile(pdfPath('a.pdf'), pdfPath('b.pdf'));
+  await pick.uploadFile(pdfPath('c.pdf')); // chọn thêm lần nữa: cộng vào, không thay
+  await page.waitForFunction(() => document.querySelectorAll('.modal [data-el=pages] .pdf-done').length === 3);
+  await page.click('.modal [data-el=pages] [data-unpdf="2"]');
+  await page.waitForFunction(() => document.querySelectorAll('.modal [data-el=pages] .pdf-done').length === 2);
+  await page.click('.modal [data-el=tx] button[type=submit]');
+  await page.waitForFunction(() => ACC.book.store.rows('cashFiles').length === 3 && !document.querySelector('.modal'), { timeout: 20000 });
+  const added = await page.evaluate(() => ACC.book.store.rows('cashFiles').slice(1).map((f) => [f.kind, f.url, f.name]));
+  assert.deepEqual(added.map((x) => x[0]), ['invoice', 'invoice']);
+  assert.equal(new Set(added.map((x) => x[1])).size, 2, 'hai file Drive khác nhau');
+  assert.equal(new Set(added.map((x) => x[2])).size, 2, `tên không trùng: ${JSON.stringify(added.map((x) => x[2]))}`);
+
   // ---------- lọc theo tài khoản + số dư ----------
   await clickText('[data-el=accts] .acc-acct', 'Tiền mặt');
   await waitText('Chưa có khoản thu chi nào ở tài khoản này', '[data-el=list]');

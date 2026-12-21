@@ -14,21 +14,22 @@ const todayYmd = () => DocVault.toYmd(new Date());
 /**
  * Khối "Trang tài liệu" dùng chung (Lưu tài liệu, Kế toán → Thêm hoá đơn): kéo thả / bấm chọn nhiều ảnh,
  * dán ảnh bằng Ctrl+V, hoặc 1 file PDF; xem trước, đổi thứ tự, xoay, xoá trang; ghép ảnh thành 1 PDF.
+ * `multiPdf` (thu chi): chọn được nhiều PDF, cộng thêm ảnh — mỗi PDF là một file riêng (xem toDocs), ảnh ghép thành một.
  * onChange(reason): 'add' | 'edit' | 'clear' — sau mỗi lần trang thay đổi.
  */
 let docPagesSeq = 0;
-function docPagesPicker(container, { onChange = () => {} } = {}) {
+function docPagesPicker(container, { onChange = () => {}, multiPdf = false } = {}) {
   const C = DocVault;
   const uid = `pk${++docPagesSeq}`;
-  const pk = { items: [], picked: null }; // items: { id, file, url, rotate } · picked: File PDF có sẵn
+  const pk = { items: [], picked: null, pdfs: [] }; // items: { id, file, url, rotate } · picked: File PDF có sẵn · pdfs: nhiều PDF (multiPdf)
   let nextId = 1;
   let dragId = null;
   container.innerHTML = `
     <label class="dropzone" data-pk="drop">
       <input type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
       <div class="dz-stack"><i></i><i></i><i></i></div>
-      <b>Kéo thả ảnh hoặc một file PDF vào đây, hoặc bấm để chọn</b>
-      <span class="muted small">Chọn nhiều ảnh cùng lúc (JPG, PNG, WebP), <b>dán ảnh bằng Ctrl+V</b>, hoặc chọn một file PDF có sẵn.</span>
+      <b>Kéo thả ảnh hoặc ${multiPdf ? 'các' : 'một'} file PDF vào đây, hoặc bấm để chọn</b>
+      <span class="muted small">Chọn nhiều ảnh cùng lúc (JPG, PNG, WebP), <b>dán ảnh bằng Ctrl+V</b>, hoặc chọn ${multiPdf ? 'một hay nhiều file PDF có sẵn (mỗi file lưu riêng)' : 'một file PDF có sẵn'}.</span>
     </label>
     <div class="scan-bar hidden" data-pk="bar">
       <label class="small muted" for="${uid}-sort">Sắp xếp</label>
@@ -66,7 +67,13 @@ function docPagesPicker(container, { onChange = () => {} } = {}) {
     el('picked').innerHTML = pk.picked
       ? `<div class="pdf-done"><div class="pdf-ico">PDF</div><div><b>${esc(pk.picked.name)}</b><div class="muted small">${fmtSize(pk.picked.size)} · dùng nguyên file PDF này</div></div>
          <button class="btn sm" type="button" data-pk="unpick" style="margin-left:auto">Bỏ chọn</button></div>`
-      : '';
+      : pk.pdfs
+          .map(
+            (f, i) => `<div class="pdf-done"><div class="pdf-ico">PDF</div><div><b>${esc(f.name)}</b><div class="muted small">${fmtSize(f.size)} · dùng nguyên file PDF này</div></div>
+         <button class="btn sm" type="button" data-unpdf="${i}" style="margin-left:auto">Bỏ chọn</button></div>`
+          )
+          .join('');
+    $$('[data-unpdf]', container).forEach((b) => (b.onclick = () => { pk.pdfs.splice(Number(b.dataset.unpdf), 1); changed('edit'); }));
     const unpick = el('unpick');
     if (unpick) unpick.onclick = () => { pk.picked = null; changed('edit'); };
     el('bar').classList.toggle('hidden', pk.items.length < 2);
@@ -76,21 +83,34 @@ function docPagesPicker(container, { onChange = () => {} } = {}) {
     onChange(reason);
   };
 
+  // Xếp theo tên có số (IMG_2 trước IMG_10) để đúng thứ tự chụp.
+  const addImages = (imgs) => {
+    imgs.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
+    for (const file of imgs) pk.items.push({ id: nextId++, file, url: URL.createObjectURL(file), rotate: 0 });
+  };
+
   const addFiles = (fileList) => {
     const files = [...fileList];
-    const pdf = files.find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-    if (pdf) {
+    const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    const isImg = (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name);
+    const pdfs = files.filter(isPdf);
+    const pdf = pdfs[0];
+    if (multiPdf) {
+      const imgs = files.filter((f) => !isPdf(f) && isImg(f));
+      if (!pdfs.length && !imgs.length) return toast('Hãy chọn tệp ảnh hoặc PDF.', 'error');
+      if (pdfs.some((f) => f.size > MAX_UPLOAD * 4)) return toast('File PDF quá lớn.', 'error');
+      pk.pdfs.push(...pdfs);
+      addImages(imgs);
+    } else if (pdf) {
       if (pdf.size > MAX_UPLOAD * 4) return toast('File PDF quá lớn.', 'error');
       pk.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
       pk.picked = pdf;
-      if (files.length > 1) toast('Chỉ dùng file PDF; các ảnh chọn cùng lúc được bỏ qua.');
+      if (files.length > 1) toast(`Ô này chỉ nhận một file PDF: dùng “${pdf.name}”, bỏ qua ${files.length - 1} file còn lại.`, 'error');
     } else {
-      const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name));
+      const imgs = files.filter(isImg);
       if (!imgs.length) return toast('Hãy chọn tệp ảnh hoặc PDF.', 'error');
-      // Xếp theo tên có số (IMG_2 trước IMG_10) để đúng thứ tự chụp.
-      imgs.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
       pk.picked = null;
-      for (const file of imgs) pk.items.push({ id: nextId++, file, url: URL.createObjectURL(file), rotate: 0 });
+      addImages(imgs);
     }
     changed('add');
   };
@@ -178,17 +198,23 @@ function docPagesPicker(container, { onChange = () => {} } = {}) {
 
   Object.assign(pk, {
     addFiles,
-    hasContent: () => pk.items.length > 0 || !!pk.picked,
+    hasContent: () => pk.items.length > 0 || !!pk.picked || pk.pdfs.length > 0,
     /** Số trang (PDF có sẵn tính 1 cho tới khi ghép). */
     get count() {
       return pk.picked ? 1 : pk.items.length;
     },
     /** Khoá đổi khi trang đổi — để biết lúc nào phải ghép lại PDF. */
-    key: () => JSON.stringify([pk.items.map((it) => [it.id, it.rotate]), pk.picked && pk.picked.name]),
+    key: () => JSON.stringify([pk.items.map((it) => [it.id, it.rotate]), pk.picked && pk.picked.name, pk.pdfs.map((f) => f.name)]),
     clear() {
       pk.items.splice(0).forEach((it) => URL.revokeObjectURL(it.url));
       pk.picked = null;
+      pk.pdfs.length = 0;
       changed('clear');
+    },
+    /** multiPdf: các file sẽ lưu — ảnh ghép thành một PDF, mỗi PDF chọn sẵn giữ riêng. */
+    async toDocs(options) {
+      const merged = pk.items.length ? [(await pk.toPdf(options)).blob] : [];
+      return [...merged, ...pk.pdfs];
     },
     /** Ghép thành 1 PDF: { blob, pages }. */
     async toPdf({ pageSize = 'a4', quality = 'balanced', onProgress } = {}) {
