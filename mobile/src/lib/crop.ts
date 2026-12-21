@@ -34,15 +34,36 @@ export async function detectQuad(blob: Blob): Promise<Quad | null> {
 
 async function detectLocal(blob: Blob): Promise<Quad | null> {
   const bmp = await createImageBitmap(blob);
-  const s = Math.min(1, 320 / Math.max(bmp.width, bmp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bmp.width * s);
-  canvas.height = Math.round(bmp.height * s);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const q = findIn(bmp, bmp.width, bmp.height);
   bmp.close();
-  return findPaper(ctx.getImageData(0, 0, canvas.width, canvas.height));
+  return q;
+}
+
+function shrink(src: CanvasImageSource, w: number, h: number, max: number): HTMLCanvasElement {
+  const s = Math.min(1, max / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * s);
+  canvas.height = Math.round(h * s);
+  canvas.getContext('2d', { willReadFrequently: true })?.drawImage(src, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function findIn(src: CanvasImageSource, w: number, h: number): Quad | null {
+  const c = shrink(src, w, h, 320);
+  const px = c.getContext('2d')?.getImageData(0, 0, c.width, c.height);
+  c.width = c.height = 0;
+  return px ? findPaper(px) : null;
+}
+
+let nextNative = 0;
+/** 4 góc giấy trong khung hình camera đang chạy (gọi liên tục). iOS: không thấy thì hỏi thêm Vision, tối đa ~3 lần / giây. */
+export async function detectFrame(v: HTMLVideoElement): Promise<Quad | null> {
+  const q = findIn(v, v.videoWidth, v.videoHeight);
+  if (q || Capacitor.getPlatform() !== 'ios' || performance.now() < nextNative) return q;
+  nextNative = performance.now() + 350;
+  const c = shrink(v, v.videoWidth, v.videoHeight, 640);
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.7));
+  return blob && detectNative(blob);
 }
 
 async function detectNative(blob: Blob): Promise<Quad | null> {
@@ -97,34 +118,54 @@ export interface CropRequest {
   photo: Blob;
   /** Trang thứ mấy trong lượt chụp này */
   index: number;
+  /** Khung thấy lúc ngắm, dùng khi không nhận được trên ảnh đã chụp */
+  hint: Quad | null;
   resolve: (r: CropResult) => void;
 }
 
-let current: CropRequest | null = null;
-const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
-export const cropStore = {
-  subscribe(l: () => void) {
-    listeners.add(l);
-    return () => void listeners.delete(l);
-  },
-  get: () => current,
-};
-
-/** Mở màn chỉnh khung giấy cho ảnh vừa chụp, chờ người dùng xong. */
-export function askCrop(photo: Blob, index: number): Promise<CropResult> {
-  return new Promise((done) => {
-    const req: CropRequest = {
-      photo,
-      index,
-      resolve: (r) => {
-        if (current !== req) return;
-        current = null;
-        emit();
-        done(r);
-      },
-    };
-    current = req;
-    emit();
-  });
+/** Ảnh vừa chụp trong màn ngắm; null = người dùng đóng; 'unavailable' = không mở được camera trong app. */
+export type ShotResult = { photo: Blob; quad: Quad | null } | null | 'unavailable';
+export interface ShotRequest {
+  resolve: (r: ShotResult) => void;
 }
+
+/** Hộp chờ một yêu cầu: `ask` mở màn tương ứng (host trong App đọc qua store) và chờ người dùng xong. */
+function makeAsk<Res, Req extends { resolve: (r: Res) => void }>() {
+  let current: Req | null = null;
+  const listeners = new Set<() => void>();
+  const set = (r: Req | null) => {
+    current = r;
+    listeners.forEach((l) => l());
+  };
+  return {
+    store: {
+      subscribe(l: () => void) {
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      },
+      get: () => current,
+    },
+    ask: (input: Omit<Req, 'resolve'>) =>
+      new Promise<Res>((done) => {
+        const req = {
+          ...input,
+          resolve: (r: Res) => {
+            if (current !== req) return;
+            set(null);
+            done(r);
+          },
+        } as Req;
+        set(req);
+      }),
+  };
+}
+
+const crop = makeAsk<CropResult, CropRequest>();
+export const cropStore = crop.store;
+/** Mở màn chỉnh khung giấy cho ảnh vừa chụp. */
+export const askCrop = crop.ask;
+
+const shot = makeAsk<ShotResult, ShotRequest>();
+export const shotStore = shot.store;
+/** Mở màn ngắm chụp (khung bám theo giấy, bấm mới chụp). */
+export const askShot = () => shot.ask({});

@@ -1,10 +1,11 @@
 // Lấy trang tài liệu từ camera, thư viện ảnh hoặc chọn file PDF có sẵn.
-// Chụp: luôn là camera thường, người dùng bấm mới chụp. Bật "Tự cắt trang khi chụp" (mặc định) thì chụp xong hiện màn
-// chỉnh khung giấy của app (lib/crop) rồi cắt nền, làm phẳng; tắt thì giữ nguyên cả ảnh.
+// Chụp: người dùng luôn phải bấm mới chụp. Bật "Tự cắt trang khi chụp" (mặc định): camera trong app có khung bám theo tờ
+// giấy (components/LiveCamera) → màn chỉnh 4 góc (components/CropEditor) → cắt nền, làm phẳng. Tắt: camera của hệ điều
+// hành, giữ nguyên cả ảnh.
 // Không dùng máy quét của hệ điều hành (VisionKit / ML Kit): chúng tự chụp khi thấy giấy và app không tắt được.
 import { Camera, MediaTypeSelection, type MediaResult } from '@capacitor/camera';
 import { isPdfBytes, readExifDateFromBlob, toYmd } from 'docvault-core';
-import { askCrop } from './crop';
+import { type ShotResult, askCrop, askShot } from './crop';
 import { type PageItem, type PickedPdf, makePage } from './draft';
 
 const isCancel = (err: unknown) => /cancel/i.test(err instanceof Error ? err.message : String(err));
@@ -25,17 +26,20 @@ export async function takePages(): Promise<PageItem[]> {
 async function cropPages(): Promise<PageItem[]> {
   const pages: PageItem[] = [];
   for (let n = 1; ; n++) {
-    let shot: PageItem | null;
-    try {
-      shot = await takePage();
-    } catch (err) {
-      if (pages.length) return pages; // lỗi camera ở trang sau: không làm mất các trang trước
-      throw err;
+    let shot: ShotResult = await askShot();
+    if (shot === 'unavailable') {
+      try {
+        const p = await takePage(); // camera trong app không mở được: chụp bằng camera hệ điều hành rồi vẫn chỉnh khung
+        if (p) URL.revokeObjectURL(p.url);
+        shot = p && { photo: p.blob, quad: null };
+      } catch (err) {
+        if (pages.length) return pages; // lỗi camera ở trang sau: không làm mất các trang trước
+        throw err;
+      }
     }
     if (!shot) return pages;
-    URL.revokeObjectURL(shot.url);
-    const { blob, more } = await askCrop(shot.blob, n);
-    if (blob) pages.push(makePage(blob, shot.date, 'camera'));
+    const { blob, more } = await askCrop({ photo: shot.photo, hint: shot.quad, index: n });
+    if (blob) pages.push(makePage(blob, toYmd(new Date()), 'camera'));
     if (!more) return pages;
   }
 }

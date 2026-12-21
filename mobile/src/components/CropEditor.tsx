@@ -38,7 +38,7 @@ function CropEditor({ req }: { req: CropRequest }) {
       try {
         const loaded = await loadCropImage(req.photo);
         if (!live) return URL.revokeObjectURL(loaded.url);
-        const found = await detectQuad(loaded.blob);
+        const found = (await detectQuad(loaded.blob)) ?? req.hint;
         if (!live) return URL.revokeObjectURL(loaded.url);
         setImg(loaded);
         setAuto(found);
