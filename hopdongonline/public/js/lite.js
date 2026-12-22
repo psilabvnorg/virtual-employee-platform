@@ -248,6 +248,7 @@ async function viewLiteSettings(root) {
           <div class="form-foot"><button class="btn primary" type="submit">Lưu hồ sơ</button></div>
       </form>
       <div class="card" style="margin:0" data-el="drive"></div>
+      <div class="card" style="margin:0" data-el="ai"></div>
     </div>
     <div class="card" style="margin-top:18px" data-el="team" hidden></div>
     <div class="card" style="margin-top:18px" data-el="acc-store"></div>`;
@@ -296,6 +297,7 @@ async function viewLiteSettings(root) {
     renderLiteTeam($('[data-el=team]', root), d);
   };
   renderDrive(drive);
+  accOcrSettings($('[data-el=ai]', root));
 }
 
 // ---------- Dashboard phân quyền (DocVault.teamDashboard): theo người — quyền, số khoản thu chi, tổng thu / chi, hoạt động ----------
