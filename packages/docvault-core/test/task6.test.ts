@@ -254,3 +254,19 @@ test('xuất Excel: có ngân hàng, số TK (giữ số 0 đầu), chủ TK; sh
   const full = await all({ scope: 'full' });
   assert.ok(!full.includes(vcb.id) && !full.includes(tcb.id), 'không lộ tk_…');
 });
+
+test('Excel: cột thuế suất và VAT đầu ra / đầu vào theo hoá đơn; khoản không hoá đơn để trống', async () => {
+  const s = await localStore();
+  const add = (id: string, flow: 'Thu' | 'Chi', kind: 'inv' | 'chi_phi', amount: number, vatRate?: string) =>
+    appendCashTx(s, '', company(s), { id, flow, kind, date: '20261210', amount, memo: id, cashAccount: '1111', ...(vatRate ? { vatRate } : {}) });
+  await add('ban', 'Thu', 'inv', 1_100_000, '10');
+  await add('mua', 'Chi', 'inv', 2_160_000, '8');
+  await add('xe', 'Chi', 'chi_phi', 50_000);
+  const book = s.bookSync();
+  const z = await unzip(bookWorkbook(book, { from: '20261201', to: '20261231', scope: 'cash', meta: { company: book.company } }));
+  const sheet = new TextDecoder().decode(z.get('xl/worksheets/sheet2.xml')!);
+  const strings = [...z.entries()].filter(([k]) => /sheets\/|sharedStrings/.test(k)).map(([, v]) => new TextDecoder().decode(v)).join('\n');
+  for (const t of ['Thuế suất GTGT', 'VAT đầu ra', 'VAT đầu vào', '10%', '8%']) assert.ok(strings.includes(t), t);
+  assert.ok(sheet.includes('>100000<'), 'VAT đầu ra 10% của 1.100.000');
+  assert.ok(sheet.includes('>160000<'), 'VAT đầu vào 8% của 2.160.000');
+});

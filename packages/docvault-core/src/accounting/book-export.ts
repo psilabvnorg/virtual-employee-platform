@@ -5,7 +5,7 @@ import { ymdToSerial } from '../ledger/schema.ts';
 import { buildXlsx, type XlsxCell, type XlsxSheet } from '../xlsx.ts';
 import { buildJournal } from './build.ts';
 import { bankShort } from './banks.ts';
-import { accountIdOf, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals } from './cashbook.ts';
+import { accountIdOf, CASH_VAT_RATES, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals } from './cashbook.ts';
 import { isDemoId } from './demo.ts';
 import { depreciationSheet, type ExportMeta, inventorySheet, journalSheet, trialSheet } from './export.ts';
 import { inventoryCosting } from './inventory.ts';
@@ -129,9 +129,18 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
   const journal = cashJournal(book);
   const inPeriod = journal.filter((r) => inP(r.date)).reverse();
   const cash = only === undefined ? inPeriod : inPeriod.filter((r) => r.accountId === only);
-  const head = ['Ngày', 'Loại', 'Nội dung', 'Đối tác', 'Thu', 'Chi', 'Tài khoản tiền', 'Ngân hàng', 'Số tài khoản', 'Chủ tài khoản', 'TK của', 'Số HĐ', 'Hồ sơ', 'Hợp đồng', 'Số file', 'Ghi chú', ...(demo ? ['Mẫu'] : [])].map((v) => ({ v, s: 'header' as const }));
+  const head = ['Ngày', 'Loại', 'Nội dung', 'Đối tác', 'Thu', 'Chi', 'Thuế suất GTGT', 'VAT đầu ra', 'VAT đầu vào', 'Tài khoản tiền', 'Ngân hàng', 'Số tài khoản', 'Chủ tài khoản', 'TK của', 'Số HĐ', 'Hồ sơ', 'Hợp đồng', 'Số file', 'Ghi chú', ...(demo ? ['Mẫu'] : [])].map((v) => ({ v, s: 'header' as const }));
   const rows: XlsxCell[][] = [head];
+  // Thuế GTGT của dòng tiền lấy từ hoá đơn: dòng thanh toán → hoá đơn được trả (trả một phần thì chia theo tỉ lệ)
+  const invoices = new Map(book.invoices.map((i) => [i.id, i]));
+  const paidInvoice = new Map(book.payments.map((p) => [p.id, p.invoiceId]));
+  const rateLabels = new Map<string, string>(CASH_VAT_RATES);
+  const vatTotal: Record<string, number> = { Thu: 0, Chi: 0 };
   for (const r of cash) {
+    const inv = invoices.get(paidInvoice.get(r.sourceId) ?? r.sourceId);
+    const vat = !inv ? 0 : inv.total && r.amount !== inv.total ? Math.round((inv.vat * r.amount) / inv.total) : inv.vat;
+    if (inv && !r.open) vatTotal[r.flow] += vat;
+    const tax = (flow: string): XlsxCell => (inv && r.flow === flow ? { v: vat, s: r.open ? 'moneyItalic' : 'money' } : '');
     const money = (flow: string): XlsxCell => (r.flow === flow ? { v: r.amount, s: r.open ? 'moneyItalic' : 'money' } : '');
     // Hoá đơn chưa thanh toán chưa có tài khoản tiền → để trống
     const acc = r.accountId === undefined ? undefined : accounts.get(r.accountId);
@@ -142,6 +151,9 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
       r.party,
       money('Thu'),
       money('Chi'),
+      inv ? (rateLabels.get(inv.rate) ?? inv.rate) : '',
+      tax('Thu'),
+      tax('Chi'),
       r.accountId === undefined ? '' : cashAccountLabel(acc),
       bankShort(acc?.bank),
       acc?.number ?? '', // chữ, không phải số: giữ số 0 ở đầu
@@ -156,9 +168,9 @@ export function bookWorkbook(book: Book, o: BookExportOptions): Uint8Array {
     ]);
   }
   const tot = cashTotals(cash);
-  rows.push([{ v: `Tổng (${cash.filter((r) => !r.open).length} khoản)`, s: 'bold' }, '', '', '', { v: tot.thu, s: 'moneyBold' }, { v: tot.chi, s: 'moneyBold' }, { v: 'Chênh lệch', s: 'bold' }, { v: tot.thu - tot.chi, s: 'moneyBold' }]);
+  rows.push([{ v: `Tổng (${cash.filter((r) => !r.open).length} khoản)`, s: 'bold' }, '', '', '', { v: tot.thu, s: 'moneyBold' }, { v: tot.chi, s: 'moneyBold' }, '', { v: vatTotal.Thu, s: 'moneyBold' }, { v: vatTotal.Chi, s: 'moneyBold' }, { v: 'Chênh lệch', s: 'bold' }, { v: tot.thu - tot.chi, s: 'moneyBold' }]);
   if (cash.some((r) => r.open)) rows.push([{ v: 'Dòng in nghiêng: hoá đơn chưa thanh toán — không cộng vào tổng.', s: 'italic' }]);
-  sheets.push({ name: 'Thu chi', rows, widths: [11, 26, 44, 26, 15, 15, 24, 16, 20, 26, 10, 16, 11, 13, 8, 16, ...(demo ? [6] : [])], freezeRows: 1 });
+  sheets.push({ name: 'Thu chi', rows, widths: [11, 26, 44, 26, 15, 15, 16, 14, 14, 24, 16, 20, 26, 10, 16, 11, 13, 8, 16, ...(demo ? [6] : [])], freezeRows: 1 });
 
   // ---------- File đính kèm: mọi hoá đơn / hợp đồng của các khoản trong kỳ ----------
   const withFiles = cash.filter((r) => r.files?.length);
