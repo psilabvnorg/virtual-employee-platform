@@ -178,3 +178,39 @@ function accOcrPanel(box, { a, form, pk, auto, flow, apply, reset = () => {} }) 
   pk.onPages = changed;
   sync();
 }
+
+/** Thẻ "Đọc hoá đơn bằng AI" ở trang Thiết lập: nhập / xoá API key, bật / tắt. */
+function accOcrSettings(box) {
+  const has = !!accOcrKey();
+  box.innerHTML = `<h2>Claude API — đọc hoá đơn bằng AI</h2>
+    <div class="key-status ${has ? 'on' : ''}"><span class="dot"></span><div>${has ? 'Đã lưu API key trên trình duyệt này' : 'Chưa có API key — tính năng tự điền đang tắt'}</div></div>
+    ${
+      has
+        ? `<label class="small ocr-toggle"><input type="checkbox" ${accOcrEnabled() ? 'checked' : ''}> Tự điền từ ảnh hoá đơn <span class="muted">(ảnh được gửi tới Claude của Anthropic)</span></label>
+           <button class="btn sm danger" type="button" data-act="forget">Xoá API key</button>`
+        : `<form class="ocr-key-row"><input type="password" name="key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="API key Claude"><button class="btn primary sm" type="submit">Lưu key</button></form>`
+    }
+    <p class="small muted" style="margin:12px 0 0">Lấy key tại <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. Key chỉ lưu trên trình duyệt này (không đồng bộ lên Drive); phí tính vào tài khoản của bạn.</p>`;
+  const write = (fn) => {
+    try {
+      fn();
+    } catch {
+      return toast('Trình duyệt không cho lưu.', 'error');
+    }
+    accOcrSettings(box);
+  };
+  const form = $('form', box);
+  if (form) form.onsubmit = (e) => {
+    e.preventDefault();
+    const key = form.key.value.trim();
+    if (!DocVault.looksLikeApiKey(key)) return toast('API key Claude bắt đầu bằng “sk-ant-”.', 'error');
+    write(() => {
+      localStorage.setItem(ACC_OCR_KEY, key);
+      localStorage.removeItem(ACC_OCR_OFF);
+    });
+  };
+  const toggle = $('input[type=checkbox]', box);
+  if (toggle) toggle.onchange = () => write(() => (toggle.checked ? localStorage.removeItem(ACC_OCR_OFF) : localStorage.setItem(ACC_OCR_OFF, '1')));
+  const forget = $('[data-act=forget]', box);
+  if (forget) forget.onclick = () => write(() => localStorage.removeItem(ACC_OCR_KEY));
+}
