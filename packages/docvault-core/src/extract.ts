@@ -1,5 +1,4 @@
-// Đọc hoá đơn / biên lai bằng Claude để điền sẵn form thu chi. Dùng chung: máy chủ (api/extract) dựng yêu cầu và kiểm
-// tra kết quả; web + mobile gọi requestExtraction. AI chỉ điền form — người dùng xem lại rồi mới lưu.
+// Đọc hoá đơn / biên lai bằng Claude để điền sẵn form thu chi. Dùng chung cho web + mobile (requestExtraction). AI chỉ điền form — người dùng xem lại rồi mới lưu.
 
 export const EXTRACT_MODEL = 'claude-haiku-5-5';
 export const EXTRACT_MAX_PAGES = 3;
@@ -138,23 +137,44 @@ export function normalizeExtraction(raw: unknown, ctx: ExtractContext): Extracte
   return out;
 }
 
-/** Địa chỉ mặc định của hàm đọc hoá đơn (project platform trên Vercel). */
-export const DEFAULT_EXTRACT_URL = 'https://virtual-employee-platform.vercel.app/api/extract';
-
 export interface ExtractRequest extends Omit<ExtractContext, 'today'> {
   /** JPEG base64 (không có tiền tố data:) */
   images: string[];
 }
 
-/** Web / mobile gọi máy chủ đọc hoá đơn. Ném lỗi có thông báo tiếng Việt; `status` 503 = chưa cấu hình. */
-export async function requestExtraction(opts: { url: string; token: string; signal?: AbortSignal; fetch?: typeof fetch }, req: ExtractRequest): Promise<ExtractedFields> {
-  const res = await (opts.fetch ?? fetch)(opts.url, {
+/** Bỏ khoảng trắng; false = chắc chắn không phải API key Anthropic. */
+export const cleanApiKey = (key: string): string => key.trim();
+export const looksLikeApiKey = (key: string): boolean => /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(cleanApiKey(key));
+
+/**
+ * Gọi thẳng Claude bằng API key do người dùng tự nhập (key chỉ lưu trên máy họ, chỉ gửi tới Anthropic).
+ * Ném lỗi có thông báo tiếng Việt; `status` 401 = key sai.
+ */
+export async function requestExtraction(opts: { apiKey: string; signal?: AbortSignal; fetch?: typeof fetch; now?: Date }, req: ExtractRequest): Promise<ExtractedFields> {
+  const now = opts.now ?? new Date();
+  const ctx: ExtractContext = { flow: req.flow, tags: req.tags, company: req.company, today: new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10).replace(/-/g, '') };
+  const res = await (opts.fetch ?? fetch)('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opts.token}` },
-    body: JSON.stringify({ ...req, images: req.images.slice(0, EXTRACT_MAX_PAGES) }),
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': cleanApiKey(opts.apiKey),
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify(buildExtractRequest(req.images.slice(0, EXTRACT_MAX_PAGES), ctx)),
     signal: opts.signal,
   });
-  const body = (await res.json().catch(() => null)) as { fields?: ExtractedFields; error?: string } | null;
-  if (!res.ok || !body?.fields) throw Object.assign(new Error(body?.error || `Không đọc được hoá đơn (HTTP ${res.status}).`), { status: res.status });
-  return body.fields;
+  if (!res.ok) {
+    const message =
+      res.status === 401 || res.status === 403
+        ? 'API key không đúng hoặc đã bị thu hồi — nhập lại key.'
+        : res.status === 429
+          ? 'Key đã hết hạn mức hoặc đang quá tải — thử lại sau.'
+          : `Claude đang lỗi hoặc từ chối yêu cầu (HTTP ${res.status}).`;
+    throw Object.assign(new Error(message), { status: res.status });
+  }
+  const out = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string }[] };
+  const answer = out.content?.find((c) => c.type === 'text')?.text;
+  if (out.stop_reason !== 'end_turn' || !answer) throw new Error('Không đọc được chứng từ này.');
+  return normalizeExtraction(JSON.parse(answer), ctx);
 }

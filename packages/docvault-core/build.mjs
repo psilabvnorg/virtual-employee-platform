@@ -8,8 +8,6 @@ const common = { entryPoints: ['src/index.ts'], bundle: true, target: 'es2020', 
 
 await Promise.all([
   build({ ...common, outfile: 'dist/index.cjs', format: 'cjs', platform: 'node', target: 'node20' }),
-  // Hàm Vercel api/extract.js ở gốc repo (tệp sinh ra, được commit)
-  build({ ...common, entryPoints: ['src/extract.ts'], outfile: '../../api/_extract-core.js', format: 'esm', platform: 'node', target: 'node20', banner: { js: '// SINH TỰ ĐỘNG từ packages/docvault-core/src/extract.ts (npm run build:core) — đừng sửa tay.' } }),
   build({ ...common, outfile: 'dist/docvault-core.global.js', format: 'iife', globalName: 'DocVault', platform: 'browser', minify: true, sourcemap: true }),
 ]);
 console.log('docvault-core: built dist/index.cjs, dist/docvault-core.global.js');

@@ -16,8 +16,6 @@
 window.HDO_CONFIG = Object.assign(
   {
     mode: 'auto',
-    // Địa chỉ đọc hoá đơn bằng AI: '' = tự chọn (api/extract của platform), 'off' = tắt.
-    extractUrl: '',
     googleClientId: '6665982716-rf2fkpiklpfnnr14sdu357it55b4rcob.apps.googleusercontent.com', // "Doc Vault Web", project claw69
     // Chỉ để kiểm thử với Google giả lập; để trống khi chạy thật.
     driveApiBase: '',

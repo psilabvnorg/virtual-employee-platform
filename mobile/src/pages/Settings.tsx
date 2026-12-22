@@ -8,7 +8,8 @@ import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogl
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
 import { autoCropEnabled, lastScanner, setAutoCrop } from '../lib/capture';
-import { aiReadEnabled, setAiRead } from '../lib/extract';
+import { aiReadEnabled, getApiKey, setAiRead } from '../lib/extract';
+import { AiKeyField } from '../components/AiKeyField';
 import { AccountList } from '../components/AccountPicker';
 import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, useBook } from '../lib/cashbook';
 import { trashDrivePdfs, wipeBookData } from '../lib/wipe';
@@ -41,6 +42,7 @@ export default function Settings() {
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [autoCrop, setAutoCropState] = useState(autoCropEnabled);
   const [aiRead, setAiReadState] = useState(aiReadEnabled);
+  const [hasKey, setHasKey] = useState(() => !!getApiKey());
   const [build, setBuild] = useState(''); // số bản build trong app (TestFlight), để biết máy đang chạy bản nào
   useEffect(() => {
     if (Capacitor.isNativePlatform()) CapApp.getInfo().then((i) => setBuild(i.build)).catch(() => undefined);
@@ -214,7 +216,8 @@ export default function Settings() {
               </button>
             </div>
           </div>
-          <div className="bg-surface rounded-2xl p-4 mt-2 flex items-center gap-3">
+          <div className="bg-surface rounded-2xl p-4 mt-2 space-y-3">
+           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
               <p className="text-fg font-semibold">{t('ai_setting')}</p>
               <p className="text-dim text-xs leading-relaxed mt-0.5">{t('ai_setting_desc')}</p>
@@ -222,16 +225,19 @@ export default function Settings() {
             <button
               type="button"
               role="switch"
-              aria-checked={aiRead}
+              aria-checked={hasKey && aiRead}
+              disabled={!hasKey}
               aria-label={t('ai_setting')}
               onClick={() => {
                 setAiRead(!aiRead);
                 setAiReadState(!aiRead);
               }}
-              className={`relative shrink-0 w-14 h-8 rounded-full transition-colors ${aiRead ? 'bg-accent' : 'bg-muted'}`}
+              className={`relative shrink-0 w-14 h-8 rounded-full transition-colors disabled:opacity-40 ${hasKey && aiRead ? 'bg-accent' : 'bg-muted'}`}
             >
-              <span className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${aiRead ? 'translate-x-6' : ''}`} />
+              <span className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${hasKey && aiRead ? 'translate-x-6' : ''}`} />
             </button>
+           </div>
+            <AiKeyField onChange={setHasKey} />
           </div>
         </section>
 

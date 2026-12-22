@@ -112,16 +112,8 @@ Bản này **vẫn dùng SQLite trên ổ đĩa** đúng như phần W1 đã quy
 `server/db.js`, dùng ở mọi route), cần viết lại sang truy vấn bất đồng bộ và chuyển `data/uploads/` sang Supabase Storage.
 Khi đã chuyển, Hợp Đồng Online không còn cần ổ đĩa và có thể chạy trên host không trạng thái.
 
-## Đọc hoá đơn bằng AI (`api/extract`)
+## Đọc hoá đơn bằng AI
 
-Hàm nằm ở project Vercel của **platform** (thư mục `api/` ở gốc repo), dùng chung cho web và app.
-Vercel → project → Settings → Environment Variables, rồi redeploy:
-
-| Biến | Giá trị |
-|---|---|
-| `ANTHROPIC_API_KEY` | API key Claude (không commit, không gửi qua chat) |
-| `OCR_ALLOWED_EMAILS` | Gmail được dùng, cách nhau bằng dấu phẩy; `@tenmien.vn` = cả tên miền |
-| `OCR_CLIENT_IDS` | tuỳ chọn — chỉ khi dùng OAuth client ID khác mặc định |
-
-Thiếu một trong hai biến đầu thì hàm trả 503 và form nhập tay như cũ.
-Sửa `packages/docvault-core/src/extract.ts` xong chạy `npm run build:core` để sinh lại `api/_extract-core.js` và commit.
+Không cần cấu hình máy chủ: mỗi người dùng tự nhập API key Claude của mình (web: ngay dưới ô chọn hoá đơn; app:
+Cài đặt hoặc ngay trong form). Key chỉ lưu trên trình duyệt / máy đó và chỉ gửi tới `api.anthropic.com`; dùng bao
+nhiêu tính tiền vào tài khoản của người đó. Chưa nhập key thì tính năng tắt, nhập tay như cũ.

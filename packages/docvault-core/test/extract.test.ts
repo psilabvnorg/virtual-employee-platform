@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-// @ts-expect-error hàm Vercel viết bằng JS
-import { handle } from '../../../api/extract.js';
-import { buildExtractRequest, cashTxRecords, defaultCompany, normalizeExtraction } from '../src/index.ts';
+import { buildExtractRequest, cashTxRecords, defaultCompany, looksLikeApiKey, normalizeExtraction, requestExtraction } from '../src/index.ts';
 
 const ctx = { flow: 'Chi' as const, today: '20261222', tags: [{ id: 'xang', label: 'Xăng' }], company: { name: 'Công ty Tôi', taxCode: '0101' } };
 const raw = {
@@ -38,28 +36,24 @@ test('thuế in trên hoá đơn và số hoá đơn được lưu vào sổ', (
   assert.ok(buildExtractRequest(['AAAA'], ctx).output_config);
 });
 
-const call = async (env: Record<string, string>, email: string, ai = { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(raw) }] }) => {
-  let status = 0;
-  let body: any;
-  let aiCalls = 0;
-  const res = { setHeader() {}, status(s: number) { status = s; return { json: (b: unknown) => (body = b), end() {} }; } };
-  const fetchImpl = async (url: string) => {
-    if (url.includes('tokeninfo')) return Response.json({ aud: '6665982716-rf2fkpiklpfnnr14sdu357it55b4rcob.apps.googleusercontent.com' });
-    if (url.includes('/drive/')) return Response.json({ user: { emailAddress: email } });
-    aiCalls++;
-    return Response.json(ai);
-  };
-  await handle({ method: 'POST', headers: { authorization: 'Bearer t' }, body: { images: ['AAAA'], flow: 'Chi', tags: ctx.tags } }, res, { env, fetchImpl });
-  return { status, body, aiCalls };
+const run = (status: number, body: unknown) => {
+  let seen: any;
+  const fetchImpl = (async (url: string, init: any) => {
+    seen = { url, ...init };
+    return Response.json(body, { status });
+  }) as typeof fetch;
+  const result = requestExtraction({ apiKey: ' sk-ant-test ', fetch: fetchImpl, now: new Date('2026-12-22T00:00:00Z') }, { images: ['A', 'B', 'C', 'D'], flow: 'Chi', tags: ctx.tags });
+  return { result, seen: () => seen };
 };
 
-test('api/extract: chưa cấu hình → 503; email lạ → 403 không gọi AI; đúng → trả trường', async () => {
-  const env = { ANTHROPIC_API_KEY: 'k', OCR_ALLOWED_EMAILS: 'a@x.vn,@cty.vn' };
-  assert.equal((await call({}, 'a@x.vn')).status, 503);
-  const no = await call(env, 'z@x.vn');
-  assert.deepEqual([no.status, no.aiCalls], [403, 0]);
-  const ok = await call(env, 'b@cty.vn');
-  assert.equal(ok.status, 200);
-  assert.equal(ok.body.fields.amount, 540000);
-  assert.equal((await call(env, 'a@x.vn', { stop_reason: 'max_tokens', content: [] })).status, 502);
+test('requestExtraction: gọi thẳng Claude bằng key của người dùng, tối đa 3 ảnh', async () => {
+  const ok = run(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(raw) }] });
+  assert.equal((await ok.result).amount, 540000);
+  assert.equal(ok.seen().url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(ok.seen().headers['x-api-key'], 'sk-ant-test');
+  assert.equal(JSON.parse(ok.seen().body).messages[0].content.filter((c: any) => c.type === 'image').length, 3);
+  await assert.rejects(run(401, {}).result, /API key không đúng/);
+  await assert.rejects(run(200, { stop_reason: 'max_tokens', content: [] }).result, /Không đọc được/);
+  assert.equal(looksLikeApiKey('abc'), false);
+  assert.equal(looksLikeApiKey(`sk-ant-${'x'.repeat(30)}`), true);
 });

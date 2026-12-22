@@ -904,3 +904,5 @@ a.card.mfg-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg
 .ai-filled { border-color: var(--warn) !important; background-image: linear-gradient(rgba(245, 158, 11, 0.08), rgba(245, 158, 11, 0.08)); }
 .ocr-toggle { display: block; margin: 8px 0 4px; }
 .ocr-done { font-weight: 700; margin-bottom: 4px; }
+.ocr-key-row { display: flex; gap: 8px; }
+.ocr-key-row input { flex: 1; min-width: 0; }

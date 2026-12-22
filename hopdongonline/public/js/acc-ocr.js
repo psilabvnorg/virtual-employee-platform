@@ -1,5 +1,5 @@
 'use strict';
-/* Đọc hoá đơn bằng AI (api/extract → Claude) rồi điền sẵn form thu chi / hoá đơn.
+/* Đọc hoá đơn bằng AI (Claude, API key do người dùng nhập) rồi điền sẵn form thu chi / hoá đơn.
  * Chỉ điền ô người dùng chưa sửa; không tự lưu, không chặn nút Lưu. Logic kiểm tra ở docvault-core (extract.ts). */
 
 const ACC_OCR_OFF = 'hdo-ocr-off';
@@ -10,12 +10,14 @@ const accOcrEnabled = () => {
     return true;
   }
 };
-/** HDO_CONFIG.extractUrl: '' = tự chọn, 'off' = tắt. */
-function accOcrUrl() {
-  const c = HDO_CONFIG.extractUrl;
-  if (c) return c === 'off' ? '' : c;
-  return location.pathname.includes('/online-contract/') ? '/api/extract' : DocVault.DEFAULT_EXTRACT_URL;
-}
+const ACC_OCR_KEY = 'hdo-claude-api-key'; // chỉ lưu trên trình duyệt này, không đồng bộ lên Drive
+const accOcrKey = () => {
+  try {
+    return localStorage.getItem(ACC_OCR_KEY) || '';
+  } catch {
+    return '';
+  }
+};
 
 async function accOcrJpeg(source, rotate = 0) {
   const bmp = await createImageBitmap(source);
@@ -67,17 +69,22 @@ async function accOcrImages(pk) {
  * apply(fields, set) điền form; set(element, value) chỉ ghi vào ô chưa sửa tay và trả về true nếu đã ghi.
  */
 function accOcrPanel(box, { a, form, pk, auto, flow, apply, reset = () => {} }) {
-  const url = accOcrUrl();
-  if (a.ctx.local || !url) return; // sổ chỉ trên máy này (chưa kết nối Google) → không đọc
-  box.innerHTML = `<label class="small ocr-toggle"><input type="checkbox" ${accOcrEnabled() ? 'checked' : ''}> Đọc hoá đơn bằng AI <span class="muted">(ảnh được gửi tới Claude của Anthropic)</span></label>
+  box.innerHTML = `<label class="small ocr-toggle"><input type="checkbox"> Đọc hoá đơn bằng AI <span class="muted">(ảnh được gửi tới Claude của Anthropic)</span></label>
+    <div class="ocr-key" data-ocr="nokey">
+      <p class="small muted">Nhập API key Claude của bạn để tự điền từ ảnh hoá đơn. Lấy key tại
+        <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. Key chỉ lưu trên trình duyệt này; phí tính vào tài khoản của bạn.</p>
+      <div class="ocr-key-row"><input type="password" data-ocr="key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="API key Claude"><button class="btn sm" type="button" data-ocr="save">Lưu key</button></div>
+    </div>
+    <button class="btn sm ghost hidden" type="button" data-ocr="forget">Xoá API key khỏi trình duyệt này</button>
     <div class="small" data-ocr="status" aria-live="polite"></div>
     <button class="btn sm hidden" type="button" data-ocr="run">Đọc lại từ ảnh</button>`;
-  const toggle = $('input', box);
+  const toggle = $('input[type=checkbox]', box);
+  const keyInput = $('[data-ocr=key]', box);
   const status = $('[data-ocr=status]', box);
   const button = $('[data-ocr=run]', box);
   const touched = new WeakSet();
   const onUser = (e) => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || box.contains(e.target)) return;
     touched.add(e.target);
     e.target.classList.remove('ai-filled');
   };
@@ -97,17 +104,16 @@ function accOcrPanel(box, { a, form, pk, auto, flow, apply, reset = () => {} }) 
   let lastKey = '';
   let timer = 0;
   const keyOf = () => [...pk.items.map((i) => `${i.id}:${i.rotate}`), ...[pk.picked, ...pk.pdfs].filter(Boolean).map((f) => `${f.name}:${f.size}`)].join('|');
-  const run = async (interactive) => {
+  const run = async () => {
     abort?.abort();
     const ctl = (abort = new AbortController());
     status.textContent = 'Đang đọc hoá đơn…';
     try {
       const images = await accOcrImages(pk);
       if (!images.length) return (status.textContent = '');
-      const session = await dvSession(false, interactive);
       const company = a.book.company;
       const fields = await DocVault.requestExtraction(
-        { url, token: session.accessToken, signal: ctl.signal },
+        { apiKey: accOcrKey(), signal: ctl.signal },
         { images, flow: flow(), tags: dvTags('hop_dong_va_hoa_don').map((t) => ({ id: t.id, label: t.label.vi })), company: { name: company.name, taxCode: company.taxCode } }
       );
       if (ctl.signal.aborted || !form.isConnected) return;
@@ -117,6 +123,15 @@ function accOcrPanel(box, { a, form, pk, auto, flow, apply, reset = () => {} }) 
       if (!ctl.signal.aborted) status.textContent = `Chưa đọc được hoá đơn: ${err.message}`;
     }
   };
+  // Chưa có key: công tắc bị khoá và hiện ô nhập.
+  const sync = () => {
+    const has = !!accOcrKey();
+    toggle.disabled = !has;
+    toggle.checked = has && accOcrEnabled();
+    $('[data-ocr=nokey]', box).classList.toggle('hidden', has);
+    $('[data-ocr=forget]', box).classList.toggle('hidden', !has);
+    button.classList.toggle('hidden', !keyOf() || !toggle.checked);
+  };
   const changed = () => {
     const key = keyOf();
     if (key === lastKey) return;
@@ -125,17 +140,41 @@ function accOcrPanel(box, { a, form, pk, auto, flow, apply, reset = () => {} }) 
     abort?.abort();
     reset();
     status.textContent = '';
-    button.classList.toggle('hidden', !key || !toggle.checked);
-    if (key && toggle.checked && auto) timer = setTimeout(() => run(false), 1200);
+    sync();
+    if (key && toggle.checked && auto) timer = setTimeout(run, 1200);
   };
-  button.onclick = () => run(true);
+  button.onclick = () => run();
+  const save = () => {
+    const key = keyInput.value.trim();
+    if (!DocVault.looksLikeApiKey(key)) return toast('API key Claude bắt đầu bằng “sk-ant-”.', 'error');
+    try {
+      localStorage.setItem(ACC_OCR_KEY, key);
+      localStorage.removeItem(ACC_OCR_OFF);
+    } catch {
+      return toast('Trình duyệt không cho lưu key.', 'error');
+    }
+    keyInput.value = '';
+    sync();
+    if (keyOf()) run();
+  };
+  $('[data-ocr=save]', box).onclick = save;
+  keyInput.onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), save());
+  $('[data-ocr=forget]', box).onclick = () => {
+    abort?.abort();
+    try {
+      localStorage.removeItem(ACC_OCR_KEY);
+    } catch {}
+    status.textContent = '';
+    sync();
+  };
   toggle.onchange = () => {
     try {
       toggle.checked ? localStorage.removeItem(ACC_OCR_OFF) : localStorage.setItem(ACC_OCR_OFF, '1');
     } catch {}
     if (!toggle.checked) abort?.abort();
     status.textContent = '';
-    button.classList.toggle('hidden', !keyOf() || !toggle.checked);
+    sync();
   };
   pk.onPages = changed;
+  sync();
 }

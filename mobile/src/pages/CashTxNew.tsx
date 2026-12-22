@@ -49,7 +49,8 @@ import {
 } from '../lib/cashbook';
 import { openExternal } from '../lib/labels';
 import { useTags } from '../lib/tags';
-import { aiReadEnabled, docKey, readInvoice } from '../lib/extract';
+import { aiReadEnabled, aiReadReady, docKey, getApiKey, readInvoice } from '../lib/extract';
+import { AiKeyField } from '../components/AiKeyField';
 
 /**
  * ＋ Thu / ＋ Chi (sổ thu chi chung với web): loại, số tiền (đã gồm VAT), nội dung, ngày, người trả / nhận,
@@ -137,6 +138,7 @@ export default function CashTxNew() {
   const touched = useRef(new Set<string>());
   const [aiFields, setAiFields] = useState<ReadonlySet<string>>(new Set());
   const [ai, setAi] = useState<{ state: 'idle' | 'reading' | 'done' | 'error'; notes: string[] }>({ state: 'idle', notes: [] });
+  const [hasKey, setHasKey] = useState(() => !!getApiKey());
   const extracted = useRef<ExtractedFields | null>(null);
   const aiAbort = useRef<AbortController | null>(null);
   const touch = (name: string) => {
@@ -179,7 +181,7 @@ export default function CashTxNew() {
     aiAbort.current?.abort();
     extracted.current = null;
     setAi({ state: 'idle', notes: [] });
-    if (receiptKey && !editing && aiReadEnabled() && navigator.onLine) void readReceipt();
+    if (receiptKey && !editing && aiReadReady() && navigator.onLine) void readReceipt();
   }, [receiptKey, capture]);
   useEffect(() => () => aiAbort.current?.abort(), []);
 
@@ -483,7 +485,17 @@ export default function CashTxNew() {
         <div>
           <span className="block text-sm text-dim mb-1.5">{t(editing ? 'cash_add_invoice' : 'receipt_optional')}</span>
           <DocAttach doc={receipt} onChange={setReceipt} onOpen={(start) => setCapture({ kind: 'receipt', start })} />
-          {hasDoc(receipt) && aiReadEnabled() && (
+          {!hasKey && (
+            <div className="mt-2">
+              <AiKeyField
+                onChange={(has) => {
+                  setHasKey(has);
+                  if (has && hasDoc(receipt) && aiReadReady()) void readReceipt();
+                }}
+              />
+            </div>
+          )}
+          {hasKey && hasDoc(receipt) && aiReadEnabled() && (
             <div className="mt-2 space-y-1" aria-live="polite">
               {ai.state === 'reading' && <p className="text-sm text-accent">{t('ai_reading')}</p>}
               {ai.state === 'done' && <p className="text-sm font-semibold text-amber-500">✨ {t('ai_done')}</p>}
