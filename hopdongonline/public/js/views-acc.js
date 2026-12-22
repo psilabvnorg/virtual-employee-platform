@@ -804,6 +804,7 @@ function accExportModal(a, acct = 'all', period = '') {
         to: range.to,
         scope: ($('input[name=scope]:checked', form) || {}).value === 'full' ? 'full' : 'cash',
         account: form.account.value === 'all' ? undefined : form.account.value,
+        tags: dvTags(),
         meta: { company: book.company, preparedBy: a.store.user || '', preparedAt: new Date().toLocaleString('vi-VN', { hour12: false }), log: await a.store.readLog() },
       });
       const one = form.account.value === 'all' ? '' : form.account.selectedOptions[0].textContent;
@@ -1000,7 +1001,7 @@ async function viewAccSimpleLog(root, query = {}) {
     const q = C.slugify(f.q, 100);
     const inPeriod = rows
       .filter((r) => !per || (r.date >= per.from && r.date <= per.to))
-      .filter((r) => !q || C.slugify(`${r.type} ${r.docNo} ${r.party} ${r.memo} ${accName(r.accountId)}`, 400).includes(q));
+      .filter((r) => !q || C.slugify(`${r.type} ${C.cashTagLabel(r.tag || '', dvTags())} ${r.docNo} ${r.party} ${r.memo} ${accName(r.accountId)}`, 400).includes(q));
     const sums = C.cashAccountSummary(a.book, rows, inPeriod, per ? per.to : '99991231');
     if (f.acct !== 'all' && !sums.some((x) => x.id === f.acct)) f.acct = 'all';
     const shown = f.acct === 'all' ? inPeriod : inPeriod.filter((r) => r.accountId === f.acct);
@@ -1042,7 +1043,7 @@ async function viewAccSimpleLog(root, query = {}) {
       ? `<table class="t acc-t"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Tài khoản</th><th class="right">Thu</th><th class="right">Chi</th><th>Hồ sơ</th>${a.canEdit ? '<th></th>' : ''}</tr></thead><tbody>${shown
           .map((r) => {
             const money = (flow, cls) => (r.flow !== flow ? '' : r.open ? `<span class="muted">${accMoney(r.amount)}</span>` : `<span class="${cls}">${accMoney(r.amount)}</span>`);
-            const sub = [r.type, r.party, r.docNo && r.docNo !== '(chưa có số)' ? `HĐ ${r.docNo}` : ''].filter(Boolean).join(' · ');
+            const sub = [C.cashTagLabel(r.tag || '', dvTags()), r.type, r.party, r.docNo && r.docNo !== '(chưa có số)' ? `HĐ ${r.docNo}` : ''].filter(Boolean).join(' · ');
             const acc = r.accountId === undefined ? null : accById.get(r.accountId);
             const editable = a.canEdit && r.base;
             return `<tr class="${editable ? 'acc-row-link' : ''}" ${editable ? `data-edit="${esc(r.base)}" title="Bấm để sửa"` : ''}><td class="nowrap">${accD(r.date)}</td>

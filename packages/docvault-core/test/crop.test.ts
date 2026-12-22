@@ -71,3 +71,20 @@ test('findPaper: nhận 4 góc tờ giấy nghiêng có chữ trên nền tối;
   assert.equal(findPaper(px(W, H, () => 200)), null); // không có mép
   assert.equal(findPaper(px(W, H, (x, y) => (Math.hypot(x - 120, y - 160) < 90 ? 230 : 50))), null); // cái đĩa tròn
 });
+
+test('findPaper: bàn trắng, bóng đổ nửa tờ, giấy kín khung', () => {
+  const W = 240;
+  const H = 320;
+  const inside = (x: number, y: number) =>
+    Q.every((a, i) => {
+      const b = Q[(i + 1) % 4];
+      return (b.x - a.x) * (y / H - a.y) - (b.y - a.y) * (x / W - a.x) >= 0;
+    });
+  const close = (q: Quad | null, label: string) => {
+    assert.ok(q, label);
+    q.forEach((p, i) => assert.ok(Math.hypot(p.x - Q[i].x, p.y - Q[i].y) < 0.04, `${label} góc ${i}: ${p.x},${p.y}`));
+  };
+  close(findPaper(px(W, H, (x, y) => (inside(x, y) ? 240 : 222))), 'bàn trắng');
+  close(findPaper(px(W, H, (x, y) => (inside(x, y) ? 230 : 70) * (x > W / 2 ? 0.6 : 1))), 'bóng đổ');
+  assert.equal(findPaper(px(W, H, (x, y) => (y % 12 < 2 && x > 30 && x < 200 ? 60 : 235))), null);
+});

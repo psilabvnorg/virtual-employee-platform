@@ -97,6 +97,8 @@ export const DEFAULT_TAGS: Readonly<Record<CategoryId, readonly Tag[]>> = {
     t('xang', 'Xăng', 'Fuel'),
     t('thue_tai_san', 'Thuê tài sản', 'Rental'),
     t('lao_dong', 'Lao động', 'Employment'),
+    t('dich_vu', 'Dịch vụ', 'Services'),
+    t('vat_tu', 'Vật tư', 'Supplies'),
   ],
   chung_chi: [
     t('bang_diem', 'Bảng điểm', 'Transcript'),

@@ -6,7 +6,7 @@ import { imagesToPdf } from 'docvault-core';
 import { AppHeader } from './AppHeader';
 import { LoadingOverlay } from './LoadingOverlay';
 import { useBackInterceptor } from '../lib/back';
-import { pickFromGallery, pickPdf, takePages } from '../lib/capture';
+import { pickFromGallery, pickPdf, recropPage, takePages } from '../lib/capture';
 import type { PageItem, PickedPdf } from '../lib/draft';
 
 export function fmtSize(bytes: number) {
@@ -138,12 +138,13 @@ function IconButton({ label, onClick, disabled, children, danger }: { label: str
 }
 
 /** Hàng nút của một trang: lên trước, xoay, xoá, xuống sau. */
-export function PageTools({ index, count, onMove, onRotate, onRemove }: { index: number; count: number; onMove: (delta: -1 | 1) => void; onRotate: () => void; onRemove: () => void }) {
+export function PageTools({ index, count, onMove, onRotate, onRemove, onCrop }: { index: number; count: number; onMove: (delta: -1 | 1) => void; onRotate: () => void; onRemove: () => void; onCrop?: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="flex justify-between px-1">
       <IconButton label={t('move_up')} onClick={() => onMove(-1)} disabled={index === 0}>←</IconButton>
       <IconButton label={t('rotate')} onClick={onRotate}>⟳</IconButton>
+      {onCrop && <IconButton label={t('crop_frame')} onClick={onCrop}>▱</IconButton>}
       <IconButton label={t('remove')} onClick={onRemove} danger>✕</IconButton>
       <IconButton label={t('move_down')} onClick={() => onMove(1)} disabled={index === count - 1}>→</IconButton>
     </div>
@@ -277,6 +278,13 @@ export function CaptureWindow({
     setSelected(pages.length > 1 ? Math.max(0, Math.min(cur, pages.length - 2)) : null);
   };
   const rotate = () => setPages((x) => x.map((p, i) => (i === cur ? { ...p, rotate: (p.rotate + 90) % 360 } : p)));
+  const recrop = async () => {
+    const old = pages[cur];
+    const next = await recropPage(old);
+    if (!next) return;
+    URL.revokeObjectURL(old.url);
+    setPages((x) => x.map((p) => (p.id === old.id ? next : p)));
+  };
 
   return (
     <div className="fixed inset-0 z-40 bg-ink flex flex-col" role="dialog" aria-modal="true" aria-label={title}>
@@ -288,7 +296,7 @@ export function CaptureWindow({
           pages={pages}
           selected={cur}
           onSelect={setSelected}
-          tools={<PageTools index={cur} count={pages.length} onMove={move} onRotate={rotate} onRemove={removeCurrent} />}
+          tools={<PageTools index={cur} count={pages.length} onMove={move} onRotate={rotate} onRemove={removeCurrent} onCrop={() => void recrop()} />}
         />
       </div>
       <div className="px-4 pt-3 space-y-3 bg-ink safe-bottom">

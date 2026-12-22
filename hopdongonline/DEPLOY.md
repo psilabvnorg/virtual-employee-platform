@@ -111,3 +111,9 @@ Bản này **vẫn dùng SQLite trên ổ đĩa** đúng như phần W1 đã quy
 (Postgres + Storage cho tệp PDF) là một việc riêng: lớp CSDL hiện là `node:sqlite` đồng bộ (`get/all/run/transaction` trong
 `server/db.js`, dùng ở mọi route), cần viết lại sang truy vấn bất đồng bộ và chuyển `data/uploads/` sang Supabase Storage.
 Khi đã chuyển, Hợp Đồng Online không còn cần ổ đĩa và có thể chạy trên host không trạng thái.
+
+## Đọc hoá đơn bằng AI
+
+Không cần cấu hình máy chủ: mỗi người dùng tự nhập API key Claude của mình (web: ngay dưới ô chọn hoá đơn; app:
+Cài đặt hoặc ngay trong form). Key chỉ lưu trên trình duyệt / máy đó và chỉ gửi tới `api.anthropic.com`; dùng bao
+nhiêu tính tiền vào tài khoản của người đó. Chưa nhập key thì tính năng tắt, nhập tay như cũ.

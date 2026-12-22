@@ -3,7 +3,10 @@
    ghi vào đúng tab của sổ (hoá đơn + thanh toán, hoặc thu chi khác) nên bật chế độ kế toán đầy đủ là có ngay
    bút toán, báo cáo. Web và điện thoại tìm sổ qua _docvault_config.json (khoá "accounting") → luôn cùng một file. */
 import type { DriveClient } from '../drive.ts';
-import type { DocMeta } from '../naming.ts';
+import { type DocMeta, parseFileName } from '../naming.ts';
+import { DEFAULT_TAGS, type Tag, TYPE_FALLBACK } from '../taxonomy.ts';
+import { EXPENSE_CATEGORIES } from './chart.ts';
+import { quarterOfDate, quarterPeriod } from './period.ts';
 import { loadConfig } from '../tags.ts';
 import { formatVnd } from '../ledger/money.ts';
 import { bankShort } from './banks.ts';
@@ -85,7 +88,44 @@ export interface CashTxInput {
   /** Ghi đè phân loại hoá đơn (web gợi ý theo đối tác cũ) */
   category?: Invoice['category'];
   expenseType?: string;
+  /** Chỉ với kind 'inv': ký hiệu, số hoá đơn, MST đối tác */
+  invoiceSeries?: string;
+  invoiceNumber?: string;
+  partyTaxCode?: string;
+  /** Tiền thuế in trên hoá đơn — dùng khi chỉ lệch làm tròn so với số tính từ thuế suất */
+  vatAmount?: number;
+  /** Tag (an_uong, vat_tu…). Bỏ trống = giữ nguyên khi sửa; '' = bỏ tag. */
+  tag?: string;
 }
+
+/** Tag trùng một loại chi phí thì điền luôn loại chi phí đó (vật tư nằm trong nhóm văn phòng phẩm, vật dụng). */
+export function expenseTypeForTag(tag: string | undefined): string | undefined {
+  if (tag === 'vat_tu') return 'van_phong';
+  return tag && tag !== TYPE_FALLBACK && EXPENSE_CATEGORIES.some((c) => c.id === tag) ? tag : undefined;
+}
+
+/**
+ * Tag của một khoản: tag đã lưu → tag trong tên file đính kèm (khoản ghi trước khi có trường tag) → loại chi phí của
+ * hoá đơn. '' = chưa gắn tag.
+ */
+export function cashTagOf(rec: { tag?: string; expenseType?: string } | undefined, files: readonly Pick<CashFile, 'name'>[] = []): string {
+  if (rec?.tag) return rec.tag === TYPE_FALLBACK ? '' : rec.tag;
+  for (const f of files) {
+    const type = f.name ? parseFileName(f.name)?.type : undefined;
+    if (type && type !== TYPE_FALLBACK) return type;
+  }
+  return rec?.expenseType && rec.expenseType !== TYPE_FALLBACK ? rec.expenseType : '';
+}
+
+/** Tên hiển thị của tag: theo danh sách của người dùng, rồi tag mặc định, rồi loại chi phí, không có thì chính mã. */
+export function cashTagLabel(id: string, tags: readonly Tag[] = [], lang: 'vi' | 'en' = 'vi'): string {
+  if (!id || id === TYPE_FALLBACK) return '';
+  const tag = tags.find((t) => t.id === id) ?? DEFAULT_TAGS.hop_dong_va_hoa_don.find((t) => t.id === id);
+  return tag?.label[lang] ?? EXPENSE_CATEGORIES.find((c) => c.id === id)?.label ?? id.replace(/_/g, ' ');
+}
+
+/** Chênh lệch làm tròn tối đa giữa thuế in trên hoá đơn và thuế tính từ tổng (đồng) */
+export const VAT_ROUNDING = 100;
 
 export interface CashTxRecords {
   purchases: Record<string, unknown>[];
@@ -114,21 +154,22 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput, acco
   if (input.kind === 'inv') {
     const dir = input.flow === 'Chi' ? 'in' : 'out';
     const rate = input.vatRate || defaultVatOf(company);
-    const vat = vatIncluded(input.amount, rate);
+    const computed = vatIncluded(input.amount, rate);
+    const vat = input.vatAmount !== undefined && computed > 0 && Math.abs(input.vatAmount - computed) <= VAT_ROUNDING ? input.vatAmount : computed;
     const inv: Invoice = {
       id: `${dir === 'in' ? 'hdv_' : 'hdr_'}${input.id}`,
       direction: dir,
-      series: '',
-      number: '',
+      series: input.invoiceSeries?.trim() || '',
+      number: input.invoiceNumber?.trim() || '',
       date: input.date,
-      partyTaxCode: '',
+      partyTaxCode: input.partyTaxCode?.trim() || '',
       partyName: input.party?.trim() || '',
       net: input.amount - vat,
       vat,
       total: input.amount,
       rate: rate as VatRate,
       category: input.category || (dir === 'in' ? 'expense' : company.trade && !company.service ? 'goods' : 'service'),
-      expenseType: dir === 'in' ? input.expenseType || 'khac' : undefined,
+      expenseType: dir === 'in' ? (input.expenseType && input.expenseType !== 'khac' ? input.expenseType : expenseTypeForTag(input.tag) || 'khac') : undefined,
       deductible: dir === 'in',
       citNonDeductible: false,
       status: 'ok',
@@ -136,6 +177,7 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput, acco
       note: input.memo.trim(),
       pdfUrl: input.docUrl,
     };
+    if (input.tag !== undefined) inv.tag = input.tag || TYPE_FALLBACK;
     const p = invoiceProblem(inv);
     if (p) throw new Error(p);
     (dir === 'in' ? out.purchases : out.sales).push(invoiceRow(inv));
@@ -158,6 +200,7 @@ export function cashTxRecords(company: CompanySettings, input: CashTxInput, acco
   // Lương trả thẳng vào chi phí quản lý (6422), được trừ khi tính thuế TNDN.
   if (input.kind === 'luong') Object.assign(tx, { account: '6422', citNonDeductible: false });
   if (input.docUrl) tx.docUrl = input.docUrl;
+  if (input.tag !== undefined) tx.tag = input.tag || TYPE_FALLBACK;
   postOther(tx, { company }); // kiểm tra định khoản được
   out.others.push(tx);
   out.mainId = tx.id;
@@ -200,6 +243,8 @@ export interface CashJournalRow extends TxLogRow {
   accountId?: string;
   /** ID gốc nếu sửa / xoá được ở chế độ đơn giản (task6.md 2.1) */
   base?: string;
+  /** Tag của khoản ('' = chưa gắn) — xem cashTagOf */
+  tag?: string;
   /** File đính kèm (hoá đơn trước, hợp đồng sau) — chỉ khoản có `base` */
   files?: CashFile[];
 }
@@ -250,6 +295,9 @@ export function cashJournal(book: Book): CashJournalRow[] {
   for (const r of out) {
     const f = r.base ? files.get(r.base) : undefined;
     if (f) r.files = f;
+    const pay = r.sourceTab === TAB.payments ? payById.get(r.sourceId) : undefined;
+    const rec = r.sourceTab === TAB.others ? otherById.get(r.sourceId) : invById.get(pay ? pay.invoiceId : r.sourceId);
+    r.tag = cashTagOf(rec, f);
   }
   return out.reverse();
 }
@@ -423,7 +471,7 @@ type Rec = Record<string, unknown>;
 const MANAGED = new Set([
   'id', 'date', 'type', 'amount', 'memo', 'cashAccount', 'party', 'account', 'citNonDeductible', 'docUrl', 'ledgerAccountId',
   'invoiceId', 'series', 'number', 'partyTaxCode', 'partyName', 'net', 'vat', 'total', 'rate', 'category', 'expenseType', 'deductible',
-  'status', 'note', 'pdfUrl', 'direction', 'lines',
+  'status', 'note', 'pdfUrl', 'direction', 'lines', 'tag',
 ]);
 
 export interface CashTxCurrent {
@@ -453,6 +501,7 @@ export function cashTxCurrent(store: Pick<CashStore, 'rows'>, base: string): Cas
       cashAccount: str(o.cashAccount),
       accountId: opt(o.ledgerAccountId) ?? (str(o.cashAccount).startsWith('111') ? CASH_ACCOUNT_ID : undefined),
       docUrl: opt(o.docUrl),
+      tag: opt(o.tag),
     };
     return { input, records: [{ t: 'others', data: o }] };
   }
@@ -477,6 +526,12 @@ export function cashTxCurrent(store: Pick<CashStore, 'rows'>, base: string): Cas
       docUrl: opt(inv.pdfUrl),
       category: opt(inv.category) as CashTxInput['category'],
       expenseType: opt(inv.expenseType),
+      tag: opt(inv.tag),
+      invoiceSeries: opt(inv.series),
+      invoiceNumber: opt(inv.number),
+      partyTaxCode: opt(inv.partyTaxCode),
+      // chỉ giữ khi khác số tính từ thuế suất (lấy từ hoá đơn in)
+      vatAmount: Number(inv.vat) && Number(inv.vat) !== vatIncluded(Number(p.amount) || 0, str(inv.rate)) ? Number(inv.vat) : undefined,
     };
     return { input, records: [{ t, data: inv }, { t: 'payments', data: p }] };
   }
@@ -517,6 +572,12 @@ export async function editCashTx(
     if (patch.expenseType === undefined) delete next.expenseType;
     if (patch.vatRate === undefined && cur.input.kind !== 'inv') delete next.vatRate;
   }
+  // Đổi tag thì loại chi phí đổi theo, trừ khi kế toán đã chọn loại khác với tag cũ
+  if (patch.tag !== undefined && patch.tag !== cur.input.tag && patch.expenseType === undefined) {
+    const old = cur.input.expenseType;
+    if (!old || old === 'khac' || old === expenseTypeForTag(cur.input.tag)) delete next.expenseType;
+  }
+  if (patch.vatAmount === undefined && (next.amount !== cur.input.amount || next.vatRate !== cur.input.vatRate)) delete next.vatAmount;
   if (patch.accountId === undefined && !next.accountId) next.cashAccount = cur.input.cashAccount; // khoản cũ chưa gán: giữ 1121
   assertOpen(company, cur.input.date, next.date);
   const r = cashTxRecords(company, next, accounts);
@@ -576,6 +637,41 @@ export function searchCash<T extends Pick<CashJournalRow, 'memo' | 'party' | 'ty
     const text = foldText([r.memo, r.party, r.type, r.docNo].filter(Boolean).join(' '));
     return words.every((w) => text.includes(w) || (isMoney(w) && amount.startsWith(digits(w))));
   });
+}
+
+/** Lọc theo tag: 'all' = mọi khoản, '' = chưa gắn tag. */
+export function filterByTag<T extends Pick<CashJournalRow, 'tag'>>(rows: T[], tag: string): T[] {
+  return tag === 'all' ? rows : rows.filter((r) => (r.tag ?? '') === tag);
+}
+
+export interface CashRange {
+  /** 'all' | 'month' | 'q<năm><quý>' */
+  id: string;
+  kind: 'all' | 'month' | 'quarter';
+  year?: number;
+  quarter?: number;
+  from: string;
+  to: string;
+}
+
+/** Kỳ để chọn ở sổ thu chi: Tất cả, Tháng này, Quý này, rồi các quý trước có dữ liệu (mới nhất trước). */
+export function cashRanges(rows: readonly Pick<CashJournalRow, 'date'>[], today: string): CashRange[] {
+  const month = today.slice(0, 6);
+  const now = quarterOfDate(today);
+  const current = now.year * 10 + now.quarter;
+  const keys = new Set<number>([current]);
+  for (const r of rows) {
+    if (r.date.length !== 8) continue;
+    const q = quarterOfDate(r.date);
+    if (q.year * 10 + q.quarter < current) keys.add(q.year * 10 + q.quarter);
+  }
+  const quarters = [...keys].sort((a, b) => b - a).map((k): CashRange => {
+    const year = Math.floor(k / 10);
+    const quarter = k % 10;
+    const p = quarterPeriod(year, quarter);
+    return { id: `q${k}`, kind: 'quarter', year, quarter, from: p.from, to: p.to };
+  });
+  return [{ id: 'all', kind: 'all', from: '', to: '99991231' }, { id: 'month', kind: 'month', from: `${month}01`, to: `${month}31` }, ...quarters];
 }
 
 export function cashTotals(rows: CashJournalRow[]): { thu: number; chi: number } {

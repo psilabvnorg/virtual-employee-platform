@@ -2,14 +2,17 @@
 // Chụp khi bật "Tự cắt trang khi chụp" (mặc định):
 //   - iOS: máy quét tài liệu của Apple (VisionKit, qua @capgo/capacitor-document-scanner). Nó tự chụp khi thấy giấy và
 //     app không tắt được bằng API công khai; camera trong app (dưới đây) thì không mở được trên iPhone thật (2026-12-21).
-//   - Android / web: camera trong app có khung bám theo tờ giấy, bấm mới chụp (components/LiveCamera) → chỉnh 4 góc
+// Ảnh chọn từ thư viện cũng được cắt; trang đã cắt giữ ảnh gốc để “Chỉnh khung” lại.
+//   - Android: máy quét tài liệu ML Kit của Google (cùng plugin). Máy không có Google Play services thì dùng cách dưới.
+//   - Web / dự phòng: camera trong app có khung bám theo tờ giấy, bấm mới chụp (components/LiveCamera) → chỉnh 4 góc
 //     (components/CropEditor) → cắt nền, làm phẳng.
 // Tắt: camera của hệ điều hành, giữ nguyên cả ảnh.
 import { Camera, MediaTypeSelection, type MediaResult } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
 import { DocumentScanner, ResponseType } from '@capgo/capacitor-document-scanner';
 import { isPdfBytes, readExifDateFromBlob, toYmd } from 'docvault-core';
-import { type ShotResult, askCrop, askShot } from './crop';
+import { type ShotResult, askCrop, askShot, cropPage, detectQuad, loadCropImage } from './crop';
+import i18n from './i18n';
 import { type PageItem, type PickedPdf, makePage } from './draft';
 
 const isCancel = (err: unknown) => /cancel/i.test(err instanceof Error ? err.message : String(err));
@@ -19,6 +22,11 @@ const AUTO_CROP_KEY = 'doc-vault-auto-crop';
 export const autoCropEnabled = () => localStorage.getItem(AUTO_CROP_KEY) !== 'off';
 export const setAutoCrop = (on: boolean) => localStorage.setItem(AUTO_CROP_KEY, on ? 'on' : 'off');
 
+// Bộ quét dùng lần gần nhất (hiện ở Cài đặt để biết máy đang chạy bộ nào / lỗi gì)
+const SCANNER_KEY = 'doc-vault-scanner-last';
+export const lastScanner = () => localStorage.getItem(SCANNER_KEY) ?? '';
+const rememberScanner = (text: string) => localStorage.setItem(SCANNER_KEY, text);
+
 /** Nút "Chụp": đang bật tự cắt thì chụp + chỉnh khung giấy, được nhiều trang liên tiếp; tắt thì chụp một ảnh thường. */
 export async function takePages(): Promise<PageItem[]> {
   if (autoCropEnabled()) return (await scanPages()) ?? cropPages();
@@ -26,9 +34,10 @@ export async function takePages(): Promise<PageItem[]> {
   return p ? [p] : [];
 }
 
-/** iOS: quét bằng máy quét của Apple ([] nếu người dùng huỷ); null = không phải iOS hoặc máy quét không dùng được. */
+/** Quét bằng máy quét của hệ điều hành ([] nếu người dùng huỷ); null = đang chạy web hoặc máy quét không dùng được. */
 async function scanPages(): Promise<PageItem[] | null> {
-  if (Capacitor.getPlatform() !== 'ios') return null;
+  if (!Capacitor.isNativePlatform()) return null;
+  const engine = Capacitor.getPlatform() === 'ios' ? 'Apple VisionKit' : 'Google ML Kit';
   try {
     const { scannedImages, status } = await DocumentScanner.scanDocument({
       croppedImageQuality: 90,
@@ -36,6 +45,7 @@ async function scanPages(): Promise<PageItem[] | null> {
       maxNumDocuments: 24,
       responseType: ResponseType.ImageFilePath,
     });
+    rememberScanner(engine);
     if (status === 'cancel' || !scannedImages?.length) return [];
     const today = toYmd(new Date());
     const pages: PageItem[] = [];
@@ -46,7 +56,10 @@ async function scanPages(): Promise<PageItem[] | null> {
     return pages;
   } catch (err) {
     if (isCancel(err)) return [];
-    console.warn('[scanner] máy quét của Apple lỗi, dùng camera trong app:', err);
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[scanner] ${engine} lỗi, dùng camera trong app:`, err);
+    rememberScanner(`${engine}: ${msg}`);
+    window.alert(i18n.t('scanner_failed', { engine, msg }));
     return null;
   }
 }
@@ -68,7 +81,7 @@ async function cropPages(): Promise<PageItem[]> {
     }
     if (!shot) return pages;
     const { blob, more } = await askCrop({ photo: shot.photo, hint: shot.quad, index: n });
-    if (blob) pages.push(makePage(blob, toYmd(new Date()), 'camera'));
+    if (blob) pages.push({ ...makePage(blob, toYmd(new Date()), 'camera'), original: shot.photo });
     if (!more) return pages;
   }
 }
@@ -77,6 +90,27 @@ async function blobOf(result: MediaResult): Promise<Blob | null> {
   if (!result.webPath) return null;
   const blob = await (await fetch(result.webPath)).blob();
   return blob.size ? blob : null;
+}
+
+/** Ảnh thư viện: nhận được 4 góc thì cắt luôn, không chắc thì mở màn chỉnh khung. null = người dùng bỏ ảnh. */
+async function autoCrop(photo: Blob, index: number): Promise<Blob | null> {
+  try {
+    const img = await loadCropImage(photo);
+    URL.revokeObjectURL(img.url);
+    const quad = await detectQuad(img.blob);
+    if (quad) return await cropPage(img, quad);
+  } catch (err) {
+    console.warn('[crop] không tự cắt được:', err);
+  }
+  return (await askCrop({ photo, hint: null, index, single: true })).blob;
+}
+
+/** "Chỉnh khung" một trang đã có (từ ảnh gốc nếu còn). null = giữ nguyên trang. */
+export async function recropPage(page: PageItem): Promise<PageItem | null> {
+  const photo = page.original ?? page.blob;
+  const { blob } = await askCrop({ photo, hint: null, index: 1, single: true });
+  // Ảnh gốc giữ nguyên chiều ban đầu; ảnh mới đã cắt nên bỏ góc xoay cũ
+  return blob ? { ...page, blob, url: URL.createObjectURL(blob), rotate: 0, original: photo } : null;
 }
 
 /** Chụp một trang. Ngày gợi ý = ngày chụp. Trả về null nếu người dùng huỷ. */
@@ -117,7 +151,8 @@ export async function pickFromGallery(): Promise<PageItem[]> {
         date = null;
       }
     }
-    pages.push(makePage(blob, date ?? toYmd(new Date()), date ? 'exif' : 'upload'));
+    const cut = autoCropEnabled() ? await autoCrop(blob, pages.length + 1) : blob;
+    if (cut) pages.push({ ...makePage(cut, date ?? toYmd(new Date()), date ? 'exif' : 'upload'), original: blob });
   }
   return pages;
 }

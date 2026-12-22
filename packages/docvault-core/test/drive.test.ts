@@ -98,7 +98,7 @@ test('tag tự thêm lưu trong _docvault_config.json, gộp không mất tag c�
   const fake = createFakeDrive();
   const drive = client(fake);
   const root = await drive.createRoot('PSI_DOCS');
-  assert.deepEqual(tagsFor('hop_dong_va_hoa_don', await loadConfig(drive, root.id)).map((t) => t.id), ['an_uong', 'xang', 'thue_tai_san', 'lao_dong']);
+  assert.deepEqual(tagsFor('hop_dong_va_hoa_don', await loadConfig(drive, root.id)).map((t) => t.id), ['an_uong', 'xang', 'thue_tai_san', 'lao_dong', 'dich_vu', 'vat_tu']);
 
   const { tag } = await addTag(drive, root.id, 'hop_dong_va_hoa_don', 'Văn phòng phẩm');
   assert.equal(tag.id, 'van_phong_pham');
@@ -110,7 +110,7 @@ test('tag tự thêm lưu trong _docvault_config.json, gộp không mất tag c�
   assert.equal(files.length, 1, 'chỉ một file cấu hình');
   const cfg = await loadConfig(drive, root.id);
   const ids = tagsFor('hop_dong_va_hoa_don', cfg).map((t) => t.id);
-  assert.deepEqual(ids, ['an_uong', 'xang', 'thue_tai_san', 'lao_dong', 'van_phong_pham', 'sua_xe']);
+  assert.deepEqual(ids, ['an_uong', 'xang', 'thue_tai_san', 'lao_dong', 'dich_vu', 'vat_tu', 'van_phong_pham', 'sua_xe']);
   assert.equal(tagsFor('hop_dong_va_hoa_don', cfg).find((t) => t.id === 'sua_xe')!.label.vi, 'Sửa xe');
   assert.deepEqual(tagsFor('chung_chi', cfg).filter((t) => t.custom).map((t) => t.id), ['chung_chi_ielts']);
 });

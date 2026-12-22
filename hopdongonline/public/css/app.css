@@ -899,3 +899,10 @@ a.card.mfg-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg
 .acc-files li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line, #e3e6ef); }
 .acc-files li:last-child { border-bottom: 0; }
 .acc-files li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Ô do AI điền từ ảnh hoá đơn */
+.ai-filled { border-color: var(--warn) !important; background-image: linear-gradient(rgba(245, 158, 11, 0.08), rgba(245, 158, 11, 0.08)); }
+.ocr-toggle { display: block; margin: 8px 0 4px; }
+.ocr-done { font-weight: 700; margin-bottom: 4px; }
+.ocr-key-row { display: flex; gap: 8px; }
+.ocr-key-row input { flex: 1; min-width: 0; }

@@ -6,6 +6,7 @@ export * from './drive.ts';
 export * from './members.ts';
 export * from './tags.ts';
 export * from './search.ts';
+export * from './extract.ts';
 export * from './ledger/index.ts';
 export * from './compress.ts';
 export * from './xlsx.ts';

@@ -152,6 +152,8 @@ export interface Invoice {
   category: PurchaseCategory | SaleCategory;
   /** Phân loại chi phí (an_uong, xang…) — chọn TK 642x */
   expenseType?: string;
+  /** Tag người dùng chọn ở sổ thu chi (an_uong, vat_tu…); 'khac' = đã bỏ tag */
+  tag?: string;
   /** Ghi đè TK Nợ (chi phí / trả trước) */
   account?: string;
   /** Hoá đơn đầu vào: thuế GTGT được khấu trừ? */
@@ -264,6 +266,8 @@ export interface OtherTx {
   /** ID giao dịch bên sổ Thu chi (task 2) nếu được đưa sang */
   ledgerTxId?: string;
   docUrl?: string;
+  /** Tag người dùng chọn ở sổ thu chi */
+  tag?: string;
 }
 
 // ---------- kho ----------

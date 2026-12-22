@@ -343,6 +343,7 @@ function accPagesView(pagesEl, viewEl, onAdd = () => {}, { multiPdf = false } = 
         viewEl.innerHTML = `<img alt="Trang 1" src="${it.url}" style="rotate:${it.rotate}deg">`;
       } else viewEl.innerHTML = '';
       if (reason === 'add') onAdd();
+      pk.onPages?.();
     },
   });
   pk.dispose = free;
@@ -361,6 +362,7 @@ function accPhotoInvoiceModal(a, dir) {
     `<div class="acc-photo"><div class="acc-photo-grid">
       <section>
         <div data-el="pages"></div>
+        <div data-el="ocr"></div>
         <div class="acc-photo-view hidden" data-el="view"></div>
       </section>
       <form data-el="inv">
@@ -548,6 +550,30 @@ function accPhotoInvoiceModal(a, dir) {
         button.textContent = label;
       }
     });
+  let tagTouched = false;
+  el('tags').addEventListener('click', (e) => e.isTrusted && e.target.closest('button') && (tagTouched = true));
+  accOcrPanel(el('ocr'), {
+    a,
+    form,
+    pk,
+    auto: true,
+    flow: () => (dir === 'in' ? 'Chi' : 'Thu'),
+    apply: (f, set) => {
+      set(form.date, f.date && accIso(f.date));
+      set(form.partyName, f.party);
+      set(form.partyTaxCode, f.partyTaxCode);
+      set(form.series, f.invoiceSeries);
+      set(form.number, f.invoiceNumber);
+      set(form.note, f.memo);
+      const rows = $$('.acc-rate-row', ratesBox);
+      if (rows.length === 1) {
+        set($('[data-r=rate]', rows[0]), f.vatRate);
+        if (set($('[data-r=gross]', rows[0]), f.amount && C.formatVnd(f.amount))) set($('[data-r=vat]', rows[0]), f.vatAmount && C.formatVnd(f.vatAmount));
+      }
+      if (f.tag && !tagTouched) tags.set(f.tag);
+      if (f.party || f.number) el('more').open = true;
+    },
+  });
   form.onsubmit = (e) => {
     e.preventDefault();
     save($('button[type=submit]', form), 'ok');
@@ -1300,6 +1326,8 @@ function accSimpleTxModal(a, flow, edit = null) {
   if (edit && !cur) return toast('Khoản này không sửa được ở đây — sửa ở chế độ kế toán đầy đủ.', 'error');
   const v = cur ? cur.input : null;
   if (v) flow = v.flow;
+  // Tag đang có của khoản đang sửa (gồm tag đọc từ tên file của khoản cũ)
+  const savedTag = edit ? (C.cashJournal(book).find((r) => r.base === edit) || {}).tag || '' : '';
   const m = modal(
     edit ? (flow === 'Chi' ? 'Sửa khoản chi' : 'Sửa khoản thu') : flow === 'Chi' ? 'Thêm khoản chi' : 'Thêm khoản thu',
     `<div class="acc-photo"><div class="acc-photo-grid">
@@ -1307,6 +1335,7 @@ function accSimpleTxModal(a, flow, edit = null) {
         ${edit ? '<div data-el="files"></div>' : ''}
         <div class="small"><b>${edit ? 'Thêm hoá đơn / chứng từ' : 'Hoá đơn / chứng từ'}</b> <span class="muted">(tuỳ chọn)</span></div>
         <div data-el="pages"></div>
+        <div data-el="ocr"></div>
         <div class="acc-photo-view hidden" data-el="view"></div>
         <div class="small" style="margin-top:14px"><b>${edit ? 'Thêm hợp đồng / giấy tờ liên quan' : 'Hợp đồng / giấy tờ liên quan'}</b> <span class="muted">(tuỳ chọn — hợp đồng, phụ lục, CO-CQ của khoản này)</span></div>
         <div data-el="cpages"></div>
@@ -1394,6 +1423,17 @@ function accSimpleTxModal(a, flow, edit = null) {
     value: v ? (v.accountId === undefined ? '' : v.accountId) : C.defaultAccountId({ cashAccounts: accAccountsOf(a) }, last),
     onChange: () => showWarn(),
   });
+  // Trường AI đọc được mà form không có ô riêng (ký hiệu, số, MST, tiền thuế in trên hoá đơn)
+  let ocr = null;
+  const ocrExtra = () =>
+    ocr && isInv()
+      ? {
+          ...(ocr.invoiceSeries ? { invoiceSeries: ocr.invoiceSeries } : {}),
+          ...(ocr.invoiceNumber ? { invoiceNumber: ocr.invoiceNumber } : {}),
+          ...(ocr.partyTaxCode && form.party.value.trim() === ocr.party ? { partyTaxCode: ocr.partyTaxCode } : {}),
+          ...(ocr.vatAmount && accNum(form.amount.value) === ocr.amount && form.vat.value === ocr.vatRate ? { vatAmount: ocr.vatAmount } : {}),
+        }
+      : {};
   const inputOf = () => {
     const accountId = picker.value;
     return {
@@ -1406,6 +1446,8 @@ function accSimpleTxModal(a, flow, edit = null) {
       party: form.party.value.trim(),
       ...(accountId ? { accountId } : { cashAccount: v ? v.cashAccount : '1121' }),
       vatRate: form.vat.value,
+      ...ocrExtra(),
+      ...(tags.value || savedTag ? { tag: tags.value } : {}),
     };
   };
   const metaOf = (input = inputOf()) => C.cashDocMeta(input, { tag: tags.value, docName: form.docName.value });
@@ -1426,7 +1468,7 @@ function accSimpleTxModal(a, flow, edit = null) {
       el('cfname').textContent = '—';
     }
   };
-  const tags = docTagPicker(el('tags'), { category: 'hop_dong_va_hoa_don', connected: !a.ctx.local, onChange: renderName });
+  const tags = docTagPicker(el('tags'), { category: 'hop_dong_va_hoa_don', value: savedTag, connected: !a.ctx.local, onChange: renderName });
   const showWarn = () => {
     el('warn').textContent = C.cashTxWarnings(inputOf(), accAccountsOf(a)).join(' ');
   };
@@ -1459,6 +1501,27 @@ function accSimpleTxModal(a, flow, edit = null) {
   cType.addEventListener('change', renderName);
   cName.addEventListener('input', renderName);
   showSub();
+  let tagTouched = false;
+  el('tags').addEventListener('click', (e) => e.isTrusted && e.target.closest('button') && (tagTouched = true));
+  accOcrPanel(el('ocr'), {
+    a,
+    form,
+    pk,
+    auto: !edit,
+    flow: () => flow,
+    reset: () => (ocr = null),
+    apply: (f, set) => {
+      ocr = f;
+      if (!f.hasInvoice && C.CASH_KINDS[flow].some(([k]) => k === 'chi_phi')) set(form.kind, 'chi_phi');
+      set(form.date, f.date && accIso(f.date));
+      set(form.amount, f.amount && C.formatVnd(f.amount));
+      set(form.vat, f.vatRate);
+      set(form.party, f.party);
+      if (!form.memo.value.trim() || form.memo.classList.contains('ai-filled')) set(form.memo, f.memo);
+      if (f.tag && !tagTouched && !savedTag) tags.set(f.tag);
+      if (f.hasInvoice && !f.vatRate && isInv()) f.warnings.push('Chưa đọc được thuế suất — kiểm tra ô Thuế GTGT.');
+    },
+  });
 
   const del = $('[data-act=del]', form);
   if (del) del.onclick = () => {
@@ -1481,6 +1544,7 @@ function accSimpleTxModal(a, flow, edit = null) {
       const input = inputOf();
       const dir = flow === 'Chi' ? 'in' : 'out';
       if (isInv() && (!v || v.kind !== 'inv' || v.flow !== flow)) Object.assign(input, accSuggest(book, dir, '', input.party, false)); // phân loại như lần trước với đối tác này
+      if (C.expenseTypeForTag(input.tag)) delete input.expenseType; // tag đã chọn quyết định loại chi phí
       try {
         C.cashTxRecords(book.company, input, accAccountsOf(a)); // kiểm tra trước khi tải file
       } catch (err) {
