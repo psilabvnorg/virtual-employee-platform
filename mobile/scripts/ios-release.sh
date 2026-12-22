@@ -8,6 +8,10 @@
 #   Next store version (3.1 -> 3.2): npm version minor --no-git-tag-version
 # Build number (CFBundleVersion) is generated from the current time
 # (YYYYMMDDHHMM), so it always increases and never needs editing by hand.
+#
+# Optional, used by CI (.github/workflows/ios-testflight.yml, see ios/TESTFLIGHT_CI.md):
+#   ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID   App Store Connect API key instead of the Xcode login
+#   IOS_UNSIGNED_ARCHIVE=1                    archive unsigned, sign only at export
 set -euo pipefail
 
 UPLOAD=1
@@ -30,6 +34,19 @@ npx cap sync ios
 
 mkdir -p "$OUT_DIR"
 
+AUTH=()
+if [[ -n "${ASC_KEY_PATH:-}" ]]; then
+  AUTH=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+fi
+
+# Máy CI mới tinh mà ký lúc archive thì mỗi lần lại sinh thêm một chứng chỉ Development (Apple giới hạn số lượng).
+if [[ "${IOS_UNSIGNED_ARCHIVE:-}" == "1" ]]; then
+  SIGNING=(CODE_SIGNING_ALLOWED=NO)
+else
+  # ${AUTH[@]+...}: bash 3.2 của macOS báo lỗi khi mở mảng rỗng lúc set -u
+  SIGNING=(-allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"})
+fi
+
 echo "==> Archiving"
 xcodebuild \
   -project "$IOS_DIR/App.xcodeproj" \
@@ -37,7 +54,7 @@ xcodebuild \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath "$ARCHIVE" \
-  -allowProvisioningUpdates \
+  "${SIGNING[@]}" \
   MARKETING_VERSION="$VERSION" \
   CURRENT_PROJECT_VERSION="$BUILD" \
   archive
@@ -64,7 +81,7 @@ xcodebuild \
   -archivePath "$ARCHIVE" \
   -exportOptionsPlist "$EXPORT_PLIST" \
   -exportPath "$OUT_DIR/export-$BUILD" \
-  -allowProvisioningUpdates
+  -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"}
 
 if [[ $UPLOAD -eq 1 ]]; then
   echo "==> Uploaded $VERSION ($BUILD). It appears in App Store Connect after processing (10-30 min)."

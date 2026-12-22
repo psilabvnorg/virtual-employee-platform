@@ -1,0 +1,54 @@
+# Build app iOS (Doc Vault) trên máy macOS của GitHub và đẩy lên TestFlight.
+# Chạy tay: tab Actions → "iOS TestFlight" → Run workflow. Hướng dẫn: mobile/ios/TESTFLIGHT_CI.md
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-26 # Apple bắt buộc Xcode 26 trở lên
+    timeout-minutes: 45
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: '1' # web Hợp Đồng Online cần, app iOS thì không
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cài dependencies
+        run: npm ci
+
+      - name: Ghi API key App Store Connect
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          for v in ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID; do
+            [ -n "${!v}" ] || { echo "::error::Thiếu secret $v (xem mobile/ios/TESTFLIGHT_CI.md)"; exit 1; }
+          done
+          umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc_key.p8"
+
+      - name: Build và upload
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          IOS_UNSIGNED_ARCHIVE: '1'
+        run: npm run ios:release -w doc-vault-mobile
+
+      - name: Xoá API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc_key.p8"
