@@ -118,6 +118,8 @@ export interface CropRequest {
   photo: Blob;
   /** Trang thứ mấy trong lượt chụp này */
   index: number;
+  /** Chỉ cắt một ảnh có sẵn: ẩn nút "Chụp trang tiếp" */
+  single?: boolean;
   /** Khung thấy lúc ngắm, dùng khi không nhận được trên ảnh đã chụp */
   hint: Quad | null;
   resolve: (r: CropResult) => void;

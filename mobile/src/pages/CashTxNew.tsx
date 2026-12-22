@@ -7,9 +7,12 @@ import {
   CASH_KINDS,
   CASH_VAT_RATES,
   CONTRACT_DOC_TYPES,
+  type ExtractedFields,
   cashFileMeta,
+  cashTagLabel,
   type CashFlow,
   type CashKind,
+  cashJournal,
   cashTxCurrent,
   cashTxWarnings,
   defaultAccountId,
@@ -46,6 +49,7 @@ import {
 } from '../lib/cashbook';
 import { openExternal } from '../lib/labels';
 import { useTags } from '../lib/tags';
+import { aiReadEnabled, docKey, readInvoice } from '../lib/extract';
 
 /**
  * ＋ Thu / ＋ Chi (sổ thu chi chung với web): loại, số tiền (đã gồm VAT), nội dung, ngày, người trả / nhận,
@@ -81,6 +85,8 @@ export default function CashTxNew() {
   const [askDelete, setAskDelete] = useState(false);
   const [vat, setVat] = useState(defaultVat);
   const [tag, setTag] = useState('');
+  // Tag đang có của khoản đang sửa (để biết người dùng bỏ tag hay khoản vốn không có)
+  const [savedTag, setSavedTag] = useState('');
   const [receipt, setReceipt] = useState<AttachedDoc>(EMPTY_DOC);
   // Hợp đồng / giấy tờ liên quan (tuỳ chọn)
   const [contract, setContract] = useState<AttachedDoc>(EMPTY_DOC);
@@ -110,6 +116,9 @@ export default function CashTxNew() {
     setDate(ymdToIso(v.date));
     setAccount(v.accountId ?? '');
     if (v.vatRate) setVat(v.vatRate);
+    const current = cashJournal(store.bookSync()).find((r) => r.base === base)?.tag ?? '';
+    setTag(current);
+    setSavedTag(current);
     setLoaded(true);
   }, [editing, loaded, store, base]);
   // Thêm mới: chọn sẵn tài khoản dùng lần trước khi sổ mở xong. Chỉ một lần, và không bao giờ sau khi người dùng đã
@@ -122,6 +131,68 @@ export default function CashTxNew() {
   const pickAccount = (id: string) => {
     picked_.current = true;
     setAccount(id);
+  };
+
+  // ---------- AI đọc hoá đơn: chỉ điền ô người dùng chưa sửa, không tự lưu ----------
+  const touched = useRef(new Set<string>());
+  const [aiFields, setAiFields] = useState<ReadonlySet<string>>(new Set());
+  const [ai, setAi] = useState<{ state: 'idle' | 'reading' | 'done' | 'error'; notes: string[] }>({ state: 'idle', notes: [] });
+  const extracted = useRef<ExtractedFields | null>(null);
+  const aiAbort = useRef<AbortController | null>(null);
+  const touch = (name: string) => {
+    touched.current.add(name);
+    setAiFields((s) => (s.has(name) ? new Set([...s].filter((x) => x !== name)) : s));
+  };
+  async function readReceipt() {
+    aiAbort.current?.abort();
+    const ctl = (aiAbort.current = new AbortController());
+    setAi({ state: 'reading', notes: [] });
+    try {
+      const f = await readInvoice(receipt, flow, ctl.signal);
+      if (ctl.signal.aborted) return;
+      extracted.current = f;
+      const filled = new Set<string>();
+      const fill = <T,>(name: string, value: T | undefined, set: (v: T) => void) => {
+        if (value === undefined || touched.current.has(name)) return;
+        set(value);
+        filled.add(name);
+      };
+      fill('kind', !f.hasInvoice && flow === 'Chi' ? ('chi_phi' as CashKind) : undefined, setKind);
+      fill('amount', f.amount === undefined ? undefined : formatVnd(f.amount), setAmount);
+      fill('vat', CASH_VAT_RATES.some(([k]) => k === f.vatRate) ? f.vatRate! : undefined, setVat);
+      fill('date', f.date && ymdToIso(f.date), setDate);
+      fill('party', f.party, setParty);
+      fill('memo', f.memo, setMemo);
+      if (!savedTag) fill('tag', f.tag, setTag);
+      setAiFields(filled);
+      setAi({ state: 'done', notes: [...f.warnings, ...(f.hasInvoice && !f.vatRate ? [t('ai_no_vat')] : [])] });
+    } catch (err) {
+      if (!ctl.signal.aborted) setAi({ state: 'error', notes: [err instanceof Error ? err.message : String(err)] });
+    }
+  }
+  const receiptKey = docKey(receipt);
+  const lastKey = useRef('');
+  useEffect(() => {
+    // đợi chụp xong (đóng cửa sổ chụp) rồi mới đọc
+    if (capture || receiptKey === lastKey.current) return;
+    lastKey.current = receiptKey;
+    aiAbort.current?.abort();
+    extracted.current = null;
+    setAi({ state: 'idle', notes: [] });
+    if (receiptKey && !editing && aiReadEnabled() && navigator.onLine) void readReceipt();
+  }, [receiptKey, capture]);
+  useEffect(() => () => aiAbort.current?.abort(), []);
+
+  /** Trường AI đọc được mà form không có ô riêng. */
+  const aiExtra = () => {
+    const f = extracted.current;
+    if (!f || kind !== 'inv') return {};
+    return {
+      ...(f.invoiceSeries ? { invoiceSeries: f.invoiceSeries } : {}),
+      ...(f.invoiceNumber ? { invoiceNumber: f.invoiceNumber } : {}),
+      ...(f.partyTaxCode && party.trim() === f.party ? { partyTaxCode: f.partyTaxCode } : {}),
+      ...(f.vatAmount && parseVnd(amount) === f.amount && vat === f.vatRate ? { vatAmount: f.vatAmount } : {}),
+    };
   };
 
   const docsRef = useRef([receipt, contract]);
@@ -164,6 +235,8 @@ export default function CashTxNew() {
         party,
         ...(account ? { accountId: account } : {}),
         vatRate: kind === 'inv' ? vat : undefined,
+        ...(tag || savedTag ? { tag } : {}),
+        ...aiExtra(),
       };
       if (editing) {
         const status = await editCash(base!, entry, tag, files);
@@ -221,6 +294,7 @@ export default function CashTxNew() {
   const field = 'w-full min-h-[52px] bg-surface border border-muted rounded-2xl px-4 text-fg text-base focus:outline-none focus:border-accent';
   const chip = (on: boolean) =>
     `min-h-[40px] px-3.5 rounded-full text-sm border ${on ? 'bg-accent text-on-accent border-accent font-semibold' : 'bg-surface text-fg2 border-muted'}`;
+  const aiRing = (name: string) => (aiFields.has(name) ? ' ring-2 ring-amber-500' : '');
   const fileList = editing ? txFilesOf(store, base!, pending) : { files: [], waiting: [] };
   const gross = parseVnd(amount) ?? 0;
   const vatAmt = kind === 'inv' ? vatIncluded(gross, vat) : 0;
@@ -262,7 +336,10 @@ export default function CashTxNew() {
           <span className="block text-sm text-dim mb-1.5">{t('cash_kind')}</span>
           <div className="flex flex-wrap gap-2">
             {CASH_KINDS[flow].map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={chip(kind === k)}>
+              <button key={k} type="button" aria-pressed={kind === k} onClick={() => {
+                  touch('kind');
+                  setKind(k);
+                }} className={chip(kind === k)}>
                 {label}
               </button>
             ))}
@@ -274,9 +351,12 @@ export default function CashTxNew() {
           <div className="relative">
             <span className={`absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold ${isIncome ? 'text-accent' : 'text-red-400'}`}>{isIncome ? '+' : '−'}</span>
             <input
-              className={`${field} min-h-[64px] pl-10 pr-10 text-right tabular-nums text-2xl font-bold`}
+              className={`${field} min-h-[64px] pl-10 pr-10 text-right tabular-nums text-2xl font-bold${aiRing('amount')}`}
               value={amount}
-              onChange={(e) => setAmount(formatVndInput(e.target.value))}
+              onChange={(e) => {
+                touch('amount');
+                setAmount(formatVndInput(e.target.value));
+              }}
               inputMode="numeric"
               placeholder="0"
             />
@@ -289,7 +369,10 @@ export default function CashTxNew() {
             <span className="block text-sm text-dim mb-1.5">{t('cash_vat')}</span>
             <div className="flex flex-wrap gap-2">
               {CASH_VAT_RATES.map(([k, label]) => (
-                <button key={k} type="button" aria-pressed={vat === k} onClick={() => setVat(k)} className={chip(vat === k)}>
+                <button key={k} type="button" aria-pressed={vat === k} onClick={() => {
+                  touch('vat');
+                  setVat(k);
+                }} className={chip(vat === k)}>
                   {label}
                 </button>
               ))}
@@ -302,7 +385,10 @@ export default function CashTxNew() {
 
         <label className="block">
           <span className="block text-sm text-dim mb-1.5">{t('cash_memo')}</span>
-          <input className={field} value={memo} onChange={(e) => setMemo(e.target.value)} placeholder={t('reason_ph')} list="cash-memos" maxLength={200} enterKeyHint="next" />
+          <input className={field + aiRing('memo')} value={memo} onChange={(e) => {
+            touch('memo');
+            setMemo(e.target.value);
+          }} placeholder={t('reason_ph')} list="cash-memos" maxLength={200} enterKeyHint="next" />
           <datalist id="cash-memos">
             {recentMemos().map((r) => (
               <option key={r} value={r} />
@@ -313,11 +399,17 @@ export default function CashTxNew() {
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="block text-sm text-dim mb-1.5">{t('tx_date')}</span>
-            <input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" className={field + aiRing('date')} value={date} onChange={(e) => {
+              touch('date');
+              setDate(e.target.value);
+            }} />
           </label>
           <label className="block">
             <span className="block text-sm text-dim mb-1.5">{t(isIncome ? 'cash_from' : 'cash_to')}</span>
-            <input className={field} value={party} onChange={(e) => setParty(e.target.value)} maxLength={120} placeholder={t('optional')} />
+            <input className={field + aiRing('party')} value={party} onChange={(e) => {
+              touch('party');
+              setParty(e.target.value);
+            }} maxLength={120} placeholder={t('optional')} />
           </label>
         </div>
 
@@ -335,8 +427,11 @@ export default function CashTxNew() {
         <div>
           <span className="block text-sm text-dim mb-1.5">{t('tx_category')}</span>
           <div className="flex flex-wrap gap-2">
-            {tags.map((x) => (
-              <button key={x.id} type="button" aria-pressed={tag === x.id} onClick={() => setTag(tag === x.id ? '' : x.id)} className={chip(tag === x.id)}>
+            {[...tags, ...(tag && !tags.some((x) => x.id === tag) ? [{ id: tag, label: { vi: cashTagLabel(tag), en: cashTagLabel(tag) } }] : [])].map((x) => (
+              <button key={x.id} type="button" aria-pressed={tag === x.id} onClick={() => {
+                  touch('tag');
+                  setTag(tag === x.id ? '' : x.id);
+                }} className={chip(tag === x.id)}>
                 {labelOf(x.label, lang)}
               </button>
             ))}
@@ -388,6 +483,23 @@ export default function CashTxNew() {
         <div>
           <span className="block text-sm text-dim mb-1.5">{t(editing ? 'cash_add_invoice' : 'receipt_optional')}</span>
           <DocAttach doc={receipt} onChange={setReceipt} onOpen={(start) => setCapture({ kind: 'receipt', start })} />
+          {hasDoc(receipt) && aiReadEnabled() && (
+            <div className="mt-2 space-y-1" aria-live="polite">
+              {ai.state === 'reading' && <p className="text-sm text-accent">{t('ai_reading')}</p>}
+              {ai.state === 'done' && <p className="text-sm font-semibold text-amber-500">✨ {t('ai_done')}</p>}
+              {ai.notes.map((n) => (
+                <p key={n} className="text-xs text-amber-500 bg-amber-500/10 rounded-xl px-3 py-2">
+                  ⚠ {ai.state === 'error' ? `${t('ai_failed')} ${n}` : n}
+                </p>
+              ))}
+              {ai.state !== 'reading' && (
+                <button type="button" onClick={() => void readReceipt()} className={chip(false)}>
+                  {t('ai_read_again')}
+                </button>
+              )}
+              <p className="text-xs text-dim">{t('ai_notice')}</p>
+            </div>
+          )}
         </div>
 
         <div>

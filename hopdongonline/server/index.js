@@ -17,7 +17,7 @@ app.use((req, res, next) => {
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
-      `script-src 'self'; connect-src 'self' ${googleOrigins}; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`
+      `script-src 'self'; connect-src 'self' https://virtual-employee-platform.vercel.app ${googleOrigins}; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`
   );
   next();
 });

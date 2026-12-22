@@ -111,3 +111,17 @@ Bản này **vẫn dùng SQLite trên ổ đĩa** đúng như phần W1 đã quy
 (Postgres + Storage cho tệp PDF) là một việc riêng: lớp CSDL hiện là `node:sqlite` đồng bộ (`get/all/run/transaction` trong
 `server/db.js`, dùng ở mọi route), cần viết lại sang truy vấn bất đồng bộ và chuyển `data/uploads/` sang Supabase Storage.
 Khi đã chuyển, Hợp Đồng Online không còn cần ổ đĩa và có thể chạy trên host không trạng thái.
+
+## Đọc hoá đơn bằng AI (`api/extract`)
+
+Hàm nằm ở project Vercel của **platform** (thư mục `api/` ở gốc repo), dùng chung cho web và app.
+Vercel → project → Settings → Environment Variables, rồi redeploy:
+
+| Biến | Giá trị |
+|---|---|
+| `ANTHROPIC_API_KEY` | API key Claude (không commit, không gửi qua chat) |
+| `OCR_ALLOWED_EMAILS` | Gmail được dùng, cách nhau bằng dấu phẩy; `@tenmien.vn` = cả tên miền |
+| `OCR_CLIENT_IDS` | tuỳ chọn — chỉ khi dùng OAuth client ID khác mặc định |
+
+Thiếu một trong hai biến đầu thì hàm trả 503 và form nhập tay như cũ.
+Sửa `packages/docvault-core/src/extract.ts` xong chạy `npm run build:core` để sinh lại `api/_extract-core.js` và commit.

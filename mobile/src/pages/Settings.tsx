@@ -7,7 +7,8 @@ import { DEFAULT_ROOT_NAME } from 'docvault-core';
 import { useGoogleAuth, getStoredUser, type GoogleUser } from '../hooks/useGoogleAuth';
 import { useOfflineQueue } from '../hooks/useOfflineQueue';
 import { AppHeader } from '../components/AppHeader';
-import { autoCropEnabled, setAutoCrop } from '../lib/capture';
+import { autoCropEnabled, lastScanner, setAutoCrop } from '../lib/capture';
+import { aiReadEnabled, setAiRead } from '../lib/extract';
 import { AccountList } from '../components/AccountPicker';
 import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, useBook } from '../lib/cashbook';
 import { trashDrivePdfs, wipeBookData } from '../lib/wipe';
@@ -39,6 +40,7 @@ export default function Settings() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [autoCrop, setAutoCropState] = useState(autoCropEnabled);
+  const [aiRead, setAiReadState] = useState(aiReadEnabled);
   const [build, setBuild] = useState(''); // số bản build trong app (TestFlight), để biết máy đang chạy bản nào
   useEffect(() => {
     if (Capacitor.isNativePlatform()) CapApp.getInfo().then((i) => setBuild(i.build)).catch(() => undefined);
@@ -211,6 +213,25 @@ export default function Settings() {
                 <span className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${autoCrop ? 'translate-x-6' : ''}`} />
               </button>
             </div>
+          </div>
+          <div className="bg-surface rounded-2xl p-4 mt-2 flex items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <p className="text-fg font-semibold">{t('ai_setting')}</p>
+              <p className="text-dim text-xs leading-relaxed mt-0.5">{t('ai_setting_desc')}</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={aiRead}
+              aria-label={t('ai_setting')}
+              onClick={() => {
+                setAiRead(!aiRead);
+                setAiReadState(!aiRead);
+              }}
+              className={`relative shrink-0 w-14 h-8 rounded-full transition-colors ${aiRead ? 'bg-accent' : 'bg-muted'}`}
+            >
+              <span className={`absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform ${aiRead ? 'translate-x-6' : ''}`} />
+            </button>
           </div>
         </section>
 
@@ -389,6 +410,12 @@ export default function Settings() {
               <span className="text-dim text-sm">{t('version')}</span>
               <span className="text-fg2 text-xs font-mono">{APP_VERSION}{build && ` (${build})`}</span>
             </div>
+            {lastScanner() && (
+              <div className="flex justify-between items-center gap-3 py-2">
+                <span className="text-dim text-sm shrink-0">{t('scanner_used')}</span>
+                <span className="text-fg2 text-xs font-mono break-all text-right">{lastScanner()}</span>
+              </div>
+            )}
             <button type="button" onClick={() => openExternal('https://psilabvnorg.github.io/virtual-employee-platform/privacy-policy.html')} className="block w-full text-left pt-2 min-h-[44px] text-accent text-sm underline-offset-2 underline">
               {t('privacy_policy')}
             </button>

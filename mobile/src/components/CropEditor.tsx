@@ -215,9 +215,11 @@ function CropEditor({ req }: { req: CropRequest }) {
             {isWhole ? `▱ ${t('crop_frame')}` : `⤢ ${t('crop_whole')}`}
           </button>
         </div>
-        <button type="button" onClick={() => finish(true)} disabled={!img || busy} className="w-full min-h-[56px] rounded-2xl border-2 border-accent bg-accent/20 text-white font-bold text-base active:opacity-80 disabled:opacity-40">
-          📷 {t('take_next')}
-        </button>
+        {!req.single && (
+          <button type="button" onClick={() => finish(true)} disabled={!img || busy} className="w-full min-h-[56px] rounded-2xl border-2 border-accent bg-accent/20 text-white font-bold text-base active:opacity-80 disabled:opacity-40">
+            📷 {t('take_next')}
+          </button>
+        )}
         <button type="button" onClick={() => finish(false)} disabled={!img || busy} className="w-full min-h-[56px] rounded-2xl bg-accent text-on-accent font-bold text-base active:opacity-80 disabled:opacity-40">
           ✓ {t('crop_done')}
         </button>

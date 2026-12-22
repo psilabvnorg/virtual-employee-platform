@@ -101,6 +101,7 @@ const invoiceCols = (party: string): Col[] => [
   c('pdfUrl', 'PDF'),
   c('xmlUrl', 'XML'),
   c('note', 'Ghi chú'),
+  c('tag', 'Tag'),
   ...META,
 ];
 
@@ -228,6 +229,7 @@ export const TABLES = {
       c('citNonDeductible', 'Không được trừ TNDN', 'bool'),
       c('ledgerAccountId', 'TK sổ thu chi'),
       c('ledgerTxId', 'ID giao dịch thu chi'),
+      c('tag', 'Tag'),
       c('docUrl', 'Chứng từ'),
       ...META,
     ],
@@ -849,6 +851,7 @@ export function bookFromTables(company: CompanySettings, tables: Partial<Record<
     pdfUrl: opt(r.pdfUrl),
     xmlUrl: opt(r.xmlUrl),
     note: opt(r.note),
+    tag: opt(r.tag),
   });
   book.invoices = [...t.purchases.map((r) => toInvoice(r, 'in')), ...t.sales.map((r) => toInvoice(r, 'out'))];
   book.payments = t.payments.map((r): Payment => ({ id: str(r.id), date: str(r.date), invoiceId: str(r.invoiceId), amount: num(r.amount), cashAccount: str(r.cashAccount) || '1121', ledgerAccountId: opt(r.ledgerAccountId), note: opt(r.note) }));
@@ -903,6 +906,7 @@ export function bookFromTables(company: CompanySettings, tables: Partial<Record<
       ledgerAccountId: opt(r.ledgerAccountId),
       ledgerTxId: opt(r.ledgerTxId),
       docUrl: opt(r.docUrl),
+      tag: opt(r.tag),
     }),
   );
   book.items = t.items.map((r): Item => ({ id: str(r.id), name: str(r.name), unit: str(r.unit), aliases: Array.isArray(r.aliases) ? r.aliases.map(String) : [] }));

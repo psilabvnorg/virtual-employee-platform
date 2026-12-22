@@ -13,6 +13,8 @@ export interface PageItem {
   /** Ngày gợi ý của riêng trang này (yyyymmdd) và nguồn của nó. */
   date: string;
   dateSource: DateSource;
+  /** Ảnh trước khi cắt, để chỉnh khung lại */
+  original?: Blob;
 }
 
 export interface PickedPdf {
@@ -102,6 +104,14 @@ export function removePage(id: string) {
   const page = draft.pages.find((p) => p.id === id);
   if (page) URL.revokeObjectURL(page.url);
   set({ pages: draft.pages.filter((p) => p.id !== id), pdf: null });
+}
+
+/** Thay một trang (sau khi chỉnh khung lại). */
+export function replacePage(page: PageItem) {
+  const old = draft.pages.find((p) => p.id === page.id);
+  if (!old) return;
+  URL.revokeObjectURL(old.url);
+  set({ pages: draft.pages.map((p) => (p.id === page.id ? page : p)), pdf: null });
 }
 
 export function movePage(id: string, delta: -1 | 1) {

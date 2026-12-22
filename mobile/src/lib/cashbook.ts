@@ -27,6 +27,7 @@ import {
   bookExportName,
   bookWorkbook,
   cashDocMeta,
+  tagsFor,
   type DocMeta,
   cashTxRecords,
   defaultVatOf,
@@ -40,6 +41,7 @@ import {
 } from 'docvault-core';
 import { getStoredUser } from '../hooks/useGoogleAuth';
 import { ensureRoot, getDrive, isSignedIn } from './drive';
+import { cachedConfig } from './tags';
 
 const SETTINGS_KEY = 'cashbook-json';
 const COMPANY_KEY = 'cashbook-company';
@@ -77,7 +79,7 @@ function attach(s: JsonStore): JsonStore {
   store = s;
   const remember = () => {
     const c = s.bookSync().company;
-    writeJson(COMPANY_KEY, { name: c.name, defaultVat: defaultVatOf(c) });
+    writeJson(COMPANY_KEY, { name: c.name, taxCode: c.taxCode, defaultVat: defaultVatOf(c) });
   };
   remember();
   s.onChange(() => {
@@ -115,8 +117,8 @@ export function getBook(): Promise<JsonStore> {
 }
 
 /** Thông tin công ty nhớ từ lần mở sổ trước (mở form ngay, không chờ sổ). */
-export function cachedCompany(): { name: string; defaultVat: string } | null {
-  return readJson<{ name: string; defaultVat: string } | null>(COMPANY_KEY, null);
+export function cachedCompany(): { name: string; taxCode?: string; defaultVat: string } | null {
+  return readJson<{ name: string; taxCode?: string; defaultVat: string } | null>(COMPANY_KEY, null);
 }
 
 export interface BookView {
@@ -214,6 +216,7 @@ export async function exportExcel(scope: 'cash' | 'full' = 'cash'): Promise<{ na
     from: range.from,
     to: range.to,
     scope,
+    tags: tagsFor('hop_dong_va_hoa_don', cachedConfig()),
     meta: { company: book.company, preparedBy: s.user, preparedAt: new Date().toLocaleString('vi-VN', { hour12: false }), log: await s.readLog() },
   });
   return { name: bookExportName(book.company, range.from, range.to), blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) };
@@ -383,7 +386,7 @@ export async function recordCash(entry: CashEntry): Promise<'synced' | 'queued'>
   const { tag, files, ...rest } = entry;
   const s = await getBook();
   const company = s.bookSync().company;
-  const input: CashTxInput = { ...rest, id: randomId(), memo: rest.memo.trim(), party: rest.party?.trim() || undefined };
+  const input: CashTxInput = { ...rest, ...(tag ? { tag } : {}), id: randomId(), memo: rest.memo.trim(), party: rest.party?.trim() || undefined };
   const accounts = s.bookSync().cashAccounts ?? [];
   await s.transaction(`${input.flow === 'Thu' ? 'Thu' : 'Chi'} tiền`, input.memo, (st) => appendCashTx(st, '', company, input, SOURCE, accounts));
   rememberMemo(entry.memo);

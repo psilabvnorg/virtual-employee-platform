@@ -8,8 +8,8 @@ import { StepProgress } from '../components/FlowSteps';
 import { LoadingOverlay } from '../components/LoadingOverlay';
 import { PageImage, PageTools } from '../components/PageCapture';
 import { useBackInterceptor } from '../lib/back';
-import { pickFromGallery, takePages } from '../lib/capture';
-import { type PageItem, addPages, movePage, removePage, rotatePage, setPdf, useDraft } from '../lib/draft';
+import { pickFromGallery, recropPage, takePages } from '../lib/capture';
+import { type PageItem, addPages, movePage, removePage, replacePage, rotatePage, setPdf, useDraft } from '../lib/draft';
 import { categoryLabel, docTypeLabel, useLang } from '../lib/labels';
 import { useOcr } from '../hooks/useOcr';
 
@@ -107,7 +107,7 @@ export default function Review() {
                 <PageImage page={p} alt={t('page_n', { n: i + 1 })} className="w-full h-full" />
                 <span className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-0.5 rounded-full">{i + 1}</span>
               </button>
-              <PageTools index={i} count={n} onMove={(d) => movePage(p.id, d)} onRotate={() => rotatePage(p.id)} onRemove={() => removePage(p.id)} />
+              <PageTools index={i} count={n} onMove={(d) => movePage(p.id, d)} onRotate={() => rotatePage(p.id)} onRemove={() => removePage(p.id)} onCrop={() => void recropPage(p).then((next) => next && replacePage(next))} />
             </li>
           ))}
         </ol>

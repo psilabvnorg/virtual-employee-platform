@@ -270,3 +270,21 @@ test('Excel: cột thuế suất và VAT đầu ra / đầu vào theo hoá đơn
   assert.ok(sheet.includes('>100000<'), 'VAT đầu ra 10% của 1.100.000');
   assert.ok(sheet.includes('>160000<'), 'VAT đầu vào 8% của 2.160.000');
 });
+
+test('tag: sửa khoản giữ tag cũ, đổi tag đổi loại chi phí, bỏ tag được; Excel có cột Tag', async () => {
+  const s = await localStore();
+  await appendCashTx(s, '', company(s), { id: 't1', flow: 'Chi', kind: 'inv', date: '20261205', amount: 108_000, memo: 'Đổ xăng', vatRate: '8', tag: 'xang', cashAccount: '1111' });
+  const inv = () => s.bookSync().invoices.find((i) => i.id === 'hdv_t1')!;
+  await editCashTx(s, company(s), 't1', { amount: 216_000 });
+  assert.equal(inv().tag, 'xang');
+  await editCashTx(s, company(s), 't1', { tag: 'vat_tu' });
+  assert.equal(inv().expenseType, 'van_phong');
+  const book = s.bookSync();
+  const z = await unzip(bookWorkbook(book, { from: '20261201', to: '20261231', scope: 'full', meta: { company: book.company } }));
+  const text = [...z.entries()].filter(([k]) => /sheets\/|sharedStrings/.test(k)).map(([, v]) => new TextDecoder().decode(v)).join('\n');
+  assert.ok(text.includes('>Tag<') && text.includes('>Vật tư<'));
+  assert.ok(!text.includes('>vat_tu<'));
+  await editCashTx(s, company(s), 't1', { tag: '' });
+  assert.equal(cashJournal(s.bookSync()).find((r) => r.base === 't1')!.tag, '');
+  assert.equal(inv().expenseType, 'khac');
+});

@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { type CashJournalRow, type SyncStatus, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashTotals, formatVnd, searchCash } from 'docvault-core';
+import { type CashJournalRow, type SyncStatus, cashAccountLabel, cashAccountList, cashAccountSummary, cashJournal, cashRanges, cashTagLabel, cashTotals, filterByTag, formatVnd, searchCash, toYmd } from 'docvault-core';
 import { AppHeader } from '../components/AppHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { fmtYmd, openExternal } from '../lib/labels';
+import { fmtYmd, openExternal, useLang } from '../lib/labels';
+import { useTags } from '../lib/tags';
 import { exportExcel, isContractDoc, keepDemo, online, removeDemo, removePendingDoc, syncNow, useBook, usePendingDocs } from '../lib/cashbook';
 import { shareFiles } from '../lib/share';
 
@@ -40,11 +41,6 @@ export function SyncChip({ status, onSync }: { status: SyncStatus | null; onSync
   );
 }
 
-const thisMonth = () => {
-  const d = new Date();
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
-
 /**
  * Tab "Thu chi": nhật ký thu chi của sổ chung (cùng sổ với web Kế toán, lưu trên Drive PSI_DOCS/.data) — tổng thu /
  * chi tháng này, các khoản mới nhất, chứng từ chưa gửi, trạng thái đồng bộ, nút ＋ Thu / ＋ Chi, Xuất Excel.
@@ -55,7 +51,10 @@ export default function CashBook() {
   const location = useLocation();
   const { store, book, status, error: openError } = useBook();
   const [error, setError] = useState('');
-  const [all, setAll] = useState(true); // mặc định xem Tất cả (không lọc tháng này)
+  const [period, setPeriod] = useState('all'); // mặc định xem Tất cả
+  const [tagPick, setTagPick] = useState('all'); // 'all' = mọi khoản, '' = chưa gắn tag
+  const lang = useLang();
+  const { tags } = useTags('hop_dong_va_hoa_don');
   // Lọc theo tài khoản (task6.md §4): 'all' = tổng, '' = ngân hàng chưa gán
   const [acct, setAcct] = useState<string>('all');
   const [query, setQuery] = useState('');
@@ -98,15 +97,26 @@ export default function CashBook() {
       await shareFiles([f]);
     });
 
-  const month = thisMonth();
-  const inPeriod = (data?.rows ?? []).filter((r) => all || r.date.startsWith(month));
-  const sums = book ? cashAccountSummary(book, data?.rows ?? [], inPeriod) : [];
+  const ranges = cashRanges(data?.rows ?? [], toYmd(new Date()));
+  const range = ranges.find((x) => x.id === period) ?? ranges[0];
+  const thisQuarter = ranges.find((x) => x.kind === 'quarter')?.id;
+  const rangeLabel = (x: (typeof ranges)[number]) =>
+    x.kind === 'all' ? t('cash_all_time') : x.kind === 'month' ? t('cash_this_month') : x.id === thisQuarter ? t('cash_this_quarter') : t('cash_quarter', { q: x.quarter, y: x.year });
+  const inPeriod = (data?.rows ?? []).filter((r) => r.date >= range.from && r.date <= range.to);
+  const sums = book ? cashAccountSummary(book, data?.rows ?? [], inPeriod, range.to) : [];
   const accSel = acct !== 'all' && sums.some((x) => x.id === acct) ? acct : 'all';
   const one = accSel === 'all' ? null : sums.find((x) => x.id === accSel);
   const inAccount = accSel === 'all' ? inPeriod : inPeriod.filter((r) => r.accountId === accSel);
   // Ô tìm kiếm lọc tiếp trong kỳ + tài khoản đang chọn; tổng thu / chi tính theo kết quả tìm.
   const searching = !!query.trim();
-  const rows = searchCash(inAccount, query);
+  // Nút tag: chỉ các tag có khoản trong kỳ + tài khoản đang chọn
+  const present = [...new Set(inAccount.map((r) => r.tag ?? ''))];
+  const tagChips = present.some(Boolean) ? [...present.filter(Boolean).sort(), ...(present.includes('') ? [''] : [])] : [];
+  const tagSel = tagPick !== 'all' && tagChips.includes(tagPick) ? tagPick : 'all';
+  const tagName = (id: string) => cashTagLabel(id, tags, lang);
+  const rows = searchCash(filterByTag(inAccount, tagSel), query);
+  // Dòng phụ: tên tag; khoản hoá đơn chưa gắn tag thì ghi rõ; loại khác (nộp thuế, vay…) giữ tên loại
+  const rowKind = (r: CashJournalRow) => (r.tag ? tagName(r.tag) : /hoá đơn/i.test(r.type) ? t('cash_tag_none') : r.type);
   const { thu, chi } = cashTotals(rows);
   const accounts = book ? cashAccountList(book, { archived: true }) : [];
   const accLabel = (id: string | undefined) => (id === undefined ? '' : id === '' ? t('cash_account_unassigned') : cashAccountLabel(accounts.find((a) => a.id === id)));
@@ -121,7 +131,7 @@ export default function CashBook() {
       <div className="min-w-0 flex-1">
         <p className="text-fg text-sm font-medium break-words">{r.memo || r.party || r.type}</p>
         <p className="text-xs text-dim mt-0.5 truncate">
-          {fmtYmd(r.date)} · {r.type}
+          {fmtYmd(r.date)} · {rowKind(r)}
           {r.party ? ` · ${r.party}` : ''}
           {r.accountId !== undefined && accSel === 'all' ? ` · ${accLabel(r.accountId)}` : ''}
           {r.docUrl || r.files?.some((f) => f.kind === 'invoice') ? ' · 📎' : ''}
@@ -196,6 +206,23 @@ export default function CashBook() {
           </div>
         )}
 
+        {tagChips.length > 0 && (
+          <div className="-mx-4 px-4 flex gap-2 overflow-x-auto no-scrollbar" role="tablist">
+            {['all', ...tagChips].map((id) => (
+              <button
+                key={id || 'none'}
+                type="button"
+                role="tab"
+                aria-selected={tagSel === id}
+                onClick={() => setTagPick(id)}
+                className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-sm border whitespace-nowrap ${tagSel === id ? 'bg-accent text-on-accent border-accent font-semibold' : 'bg-surface text-fg2 border-muted'}`}
+              >
+                {id === 'all' ? t('cash_tag_all') : id === '' ? t('cash_tag_none') : tagName(id)}
+              </button>
+            ))}
+          </div>
+        )}
+
         {data && data.rows.length > 0 && (
           <div className="relative">
             <input
@@ -218,21 +245,18 @@ export default function CashBook() {
         )}
 
         <div className="bg-surface rounded-3xl p-4 border border-fg/5">
-          {/* Công tắc 2 nấc: Tháng này | Tất cả — nấc đang chọn tô màu nhấn. */}
-          <div role="tablist" className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-full bg-fg/5 border border-fg/10">
-            {([false, true] as const).map((v) => (
-              <button
-                key={String(v)}
-                type="button"
-                role="tab"
-                aria-selected={all === v}
-                onClick={() => setAll(v)}
-                className={`min-h-[36px] rounded-full text-sm font-semibold transition-colors ${all === v ? 'bg-accent text-on-accent shadow-sm' : 'text-dim'}`}
-              >
-                {v ? t('cash_all_time') : t('cash_this_month')}
-              </button>
+          <select
+            value={range.id}
+            onChange={(e) => setPeriod(e.target.value)}
+            aria-label={t('cash_period')}
+            className="w-full min-h-[40px] mb-3 rounded-full bg-fg/5 border border-fg/10 px-4 text-sm font-semibold text-fg text-center focus:outline-none focus:border-accent"
+          >
+            {ranges.map((x) => (
+              <option key={x.id} value={x.id}>
+                {rangeLabel(x)}
+              </option>
             ))}
-          </div>
+          </select>
           <div className="grid grid-cols-3 gap-2 text-center">
             <div>
               <p className="text-[11px] text-dim">{t('cash_total_in')}</p>
@@ -284,11 +308,11 @@ export default function CashBook() {
               <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
             </div>
           )}
-          {data && !rows.length && <p className="text-dim text-sm py-6 text-center break-words">{searching ? t(all ? 'cash_search_none' : 'cash_search_none_month', { q: query.trim() }) : t('cash_empty')}</p>}
-          {rows.slice(0, all ? 500 : 300).map((r) => (
+          {data && !rows.length && <p className="text-dim text-sm py-6 text-center break-words">{searching ? t(range.kind === 'month' ? 'cash_search_none_month' : 'cash_search_none', { q: query.trim() }) : t('cash_empty')}</p>}
+          {rows.slice(0, 500).map((r) => (
             <Row key={r.id} r={r} />
           ))}
-          {rows.length > (all ? 500 : 300) && <p className="text-dim text-xs py-3 text-center">{t('cash_more_in_excel', { n: rows.length - (all ? 500 : 300) })}</p>}
+          {rows.length > 500 && <p className="text-dim text-xs py-3 text-center">{t('cash_more_in_excel', { n: rows.length - 500 })}</p>}
         </div>
         {data && (
           <p className="text-[11px] text-dim text-center">
