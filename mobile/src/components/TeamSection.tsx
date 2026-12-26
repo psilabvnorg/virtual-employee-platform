@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { Book, JsonStore, Member, MemberRole, SharedRoot } from 'docvault-core';
 import { TeamDashboard } from './TeamDashboard';
 import { ConfirmDialog } from './ConfirmDialog';
-import { type TeamView, WEB_APP_URL, changeMemberRole, inviteMember, revokeMember, switchRoot, unsentBeforeSwitch } from '../lib/team';
+import { type TeamView, changeMemberRole, copyText, inviteLink, inviteMember, revokeMember, rootFromLink, shareText, switchRoot, unsentBeforeSwitch, verifyRoot } from '../lib/team';
 
 type Role = Exclude<MemberRole, 'owner'>;
 const ROLES: Role[] = ['writer', 'reader'];
@@ -36,6 +36,9 @@ export function TeamSection({
   const [note, setNote] = useState('');
   const [revoke, setRevoke] = useState<Member | null>(null);
   const [useTarget, setUseTarget] = useState<SharedRoot | 'mine' | null>(null);
+  /** Link mời đang hiện (sau khi mời / bấm 🔗) */
+  const [linkFor, setLinkFor] = useState<{ email: string; url: string } | null>(null);
+  const [joinText, setJoinText] = useState('');
 
   const run = async (label: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(label);
@@ -54,7 +57,54 @@ export function TeamSection({
   const askSwitch = async (target: SharedRoot | 'mine') => {
     const n = await unsentBeforeSwitch(pendingCommits).catch(() => 0);
     if (n) return setNote(t('team_unsent', { n }));
-    setUseTarget(target);
+    if (target === 'mine') return setUseTarget(target);
+    // sổ nhớ từ link mời có thể đã bị thu hồi: kiểm tra quyền trước khi đổi
+    setBusy(t('loading'));
+    setNote('');
+    try {
+      setUseTarget(await verifyRoot(target.id));
+    } catch (e) {
+      setNote(joinError(e));
+      reload();
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const joinError = (e: unknown) => {
+    const kind = (e as { kind?: string }).kind;
+    if (e instanceof Error && e.message === 'bad_link') return t('team_join_bad');
+    if (kind === 'not_invited') return t('team_join_not_invited');
+    if (kind === 'not_root') return t('team_join_bad');
+    return msg(e);
+  };
+
+  const company = root?.name ?? '';
+  const from = access?.ownerName || access?.ownerEmail || '';
+  const showLink = (email: string) => root && setLinkFor({ email, url: inviteLink(root, from) });
+  const inviteText = (l: { email: string; url: string }) => t('team_link_msg', { company, email: l.email, url: l.url });
+
+  const openLink = async () => {
+    const text = joinText.trim();
+    if (!text) return;
+    setBusy(t('loading'));
+    setNote('');
+    try {
+      const r = await rootFromLink(text);
+      if (r.id === root?.id) {
+        setNote(t('team_join_same'));
+        return;
+      }
+      setJoinText('');
+      const n = await unsentBeforeSwitch(pendingCommits).catch(() => 0);
+      if (n) return setNote(t('team_unsent', { n }));
+      if (r.owner) return setUseTarget('mine');
+      setUseTarget(r);
+    } catch (e) {
+      setNote(joinError(e));
+    } finally {
+      setBusy('');
+    }
   };
 
   const online = navigator.onLine;
@@ -102,9 +152,19 @@ export function TeamSection({
                     {m.role === 'owner' ? (
                       <span className="text-xs font-semibold text-accent">{roleLabel('owner')}</span>
                     ) : (
-                      <button type="button" disabled={!!busy} onClick={() => setRevoke(m)} className="min-h-[36px] px-3 rounded-lg border border-red-500/40 text-red-400 text-xs font-semibold disabled:opacity-50">
-                        {t('team_revoke')}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => showLink(m.email)}
+                          aria-label={t('team_link_btn')}
+                          className="min-h-[36px] px-3 rounded-lg border border-muted text-fg2 text-xs font-semibold active:opacity-70"
+                        >
+                          🔗 {t('team_link_btn')}
+                        </button>
+                        <button type="button" disabled={!!busy} onClick={() => setRevoke(m)} className="min-h-[36px] px-3 rounded-lg border border-red-500/40 text-red-400 text-xs font-semibold disabled:opacity-50">
+                          {t('team_revoke')}
+                        </button>
+                      </>
                     )}
                   </div>
                   {m.role !== 'owner' && (
@@ -133,8 +193,10 @@ export function TeamSection({
                 const to = email.trim();
                 if (!to) return;
                 void run(t('saving'), async () => {
-                  await inviteMember(root!.id, to, role, t('team_invite_msg', { url: WEB_APP_URL }));
+                  const url = inviteLink(root!, from);
+                  await inviteMember(root!.id, to, role, t('team_invite_msg', { company, url }));
                   setEmail('');
+                  setLinkFor({ email: to.toLowerCase(), url });
                 }, t('team_invited', { email: to }));
               }}
             >
@@ -160,6 +222,29 @@ export function TeamSection({
                 {t('team_invite')}
               </button>
             </form>
+            {linkFor && (
+              <div className="rounded-xl border border-accent/40 bg-ink p-3 space-y-2">
+                <p className="text-fg text-sm font-semibold">{t('team_link_title', { email: linkFor.email })}</p>
+                <p className="text-dim text-xs leading-relaxed">{t('team_link_hint')}</p>
+                <input readOnly value={linkFor.url} onFocus={(e) => e.currentTarget.select()} className="w-full min-h-[40px] bg-surface rounded-lg px-2 text-fg2 text-xs border border-muted" />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => copyText(linkFor.url).then(() => setNote(t('team_copied')), (e) => setNote(msg(e)))}
+                    className="flex-1 min-h-[44px] rounded-xl bg-accent text-on-accent text-sm font-semibold active:opacity-80"
+                  >
+                    {t('team_copy_link')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareText(t('team_link_share_title', { company }), inviteText(linkFor), linkFor.url).then((r) => r === 'copied' && setNote(t('team_copied')), (e) => setNote(msg(e)))}
+                    className="flex-1 min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70"
+                  >
+                    {t('team_share')}
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="text-dim text-xs leading-relaxed">{t('team_note')}</p>
           </>
         ) : access ? (
@@ -190,6 +275,28 @@ export function TeamSection({
               </div>
             ))}
           </div>
+        )}
+        {online && !needsLogin && access && (
+          <form
+            className="pt-2 border-t border-muted/60 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void openLink();
+            }}
+          >
+            <p className="text-fg font-semibold text-sm">{t('team_join_label')}</p>
+            <input
+              value={joinText}
+              onChange={(e) => setJoinText(e.target.value)}
+              placeholder={t('team_join_placeholder')}
+              autoCapitalize="none"
+              autoCorrect="off"
+              className="w-full min-h-[44px] bg-ink rounded-xl px-3 text-fg text-sm border border-muted focus:border-accent outline-none"
+            />
+            <button type="submit" disabled={!!busy || !joinText.trim()} className="w-full min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70 disabled:opacity-50">
+              {t('team_join_open')}
+            </button>
+          </form>
         )}
         {(busy || note) && <p className="text-dim text-xs leading-relaxed break-words">{busy || note}</p>}
       </div>

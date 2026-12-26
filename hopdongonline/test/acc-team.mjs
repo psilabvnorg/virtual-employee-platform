@@ -74,6 +74,15 @@ try {
   await waitText('nv1@gmail.com', `${team} [data-el=members]`);
   assert.deepEqual(perms().map((p) => [p.emailAddress, p.role]), [['nv1@gmail.com', 'writer']]);
   assert.equal(g.drive.files.get(rootId).writersCanShare, false, 'nhân viên không chia sẻ tiếp được');
+  // mời xong: hiện khung link mời để copy gửi Zalo; email mời của Google cũng chứa link
+  await page.waitForSelector(`${team} [data-el=join-link]`, { timeout: 20000 });
+  const joinLink = await page.$eval(`${team} [data-el=join-url]`, (i) => i.value);
+  assert.match(joinLink, new RegExp(`\\?join=${rootId}&n=`));
+  assert.match(await page.$eval(`${team} [data-el=join-link]`, (e) => e.innerText), /nv1@gmail\.com/);
+  // nút 🔗 cạnh thành viên: lấy lại link cho người đã mời trước đó
+  await page.evaluate(() => document.querySelector('[data-el=team] [data-el=invite-link]').replaceChildren());
+  await page.click(`${team} [data-link="nv1@gmail.com"]`);
+  assert.equal(await page.$eval(`${team} [data-el=join-url]`, (i) => i.value), joinLink);
 
   // 3. đổi sang "Chỉ xem", rồi thu hồi
   await page.select(`${team} select[data-role]`, 'reader');
@@ -128,6 +137,36 @@ try {
   await page.goto(`${BASE}/?embed=settings#/settings`);
   await waitText('Về thư mục của tôi', team);
   await Promise.all([page.waitForNavigation(), page.click(`${team} [data-act=use-mine]`)]);
+  await waitText('là của bạn', team);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hdo-lite-root')).id), rootId);
+
+  // 6b. link mời: Gmail chưa được mời → báo rõ, không đổi sổ, không tạo thư mục
+  const rootsBefore = [...g.drive.files.values()].filter((f) => f.appProperties?.docvaultRoot === '1').length;
+  await page.goto(`${BASE}/?join=khong_duoc_moi_123&n=Cty%20X`);
+  await waitText('chưa được mời', '[data-el=join]');
+  assert.ok(await page.$('[data-act=join-other]'), 'có nút đăng nhập bằng Gmail khác');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hdo-lite-root')).id), rootId);
+  assert.equal([...g.drive.files.values()].filter((f) => f.appProperties?.docvaultRoot === '1').length, rootsBefore);
+
+  // 6c. link mời có quyền (chỉ xem) → vào thẳng Kế toán của sổ công ty B, sổ B được nhớ trong danh sách
+  g.drive.files.set('co2_folder_id', {
+    id: 'co2_folder_id', name: 'PSI_DOCS Cty B', mimeType: 'application/vnd.google-apps.folder', parents: ['root'], trashed: false, readOnly: true,
+    appProperties: { docvaultRoot: '1' }, createdTime: t, modifiedTime: t, ownedByMe: false, owners: [{ emailAddress: 'chu@ctyb.vn', displayName: 'Chủ Cty B' }],
+  });
+  await page.goto(`${BASE}/?join=co2_folder_id&n=Cty%20B&from=Ch%E1%BB%A7%20B`);
+  await page.waitForFunction(() => location.search.includes('embed=acc'), { timeout: 20000 });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hdo-lite-root')).id), 'co2_folder_id');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('hdo-lite-joined')).map((r) => [r.id, r.canEdit])), [['co2_folder_id', false], ['co1', true]]);
+
+  // 6d. Thiết lập: sổ đã tham gia hiện để đổi qua lại; dán link mời vào ô để mở sổ khác
+  await page.goto(`${BASE}/?embed=settings#/settings`);
+  await waitText('PSI_DOCS Cty A', team);
+  await page.type(`${team} [data-el=join-form] input[name=link]`, 'xin chào');
+  await page.click(`${team} [data-el=join-form] button[type=submit]`);
+  await waitText('Không đọc được link mời', 'body');
+  await page.$eval(`${team} [data-el=join-form] input[name=link]`, (i) => (i.value = ''));
+  await page.type(`${team} [data-el=join-form] input[name=link]`, `https://drive.google.com/drive/folders/${rootId}`);
+  await Promise.all([page.waitForNavigation(), page.click(`${team} [data-el=join-form] button[type=submit]`)]);
   await waitText('là của bạn', team);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hdo-lite-root')).id), rootId);
 

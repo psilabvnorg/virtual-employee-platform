@@ -323,6 +323,9 @@ async function detectLite() {
   HDO.lite = await detectLite();
   document.body.classList.toggle('lite', HDO.lite);
   if (HDO.embed) document.body.classList.add('embed', `embed-${HDO.embed}`);
+  // Link mời vào sổ công ty (?join=…): trang riêng, không qua router.
+  const join = HDO.lite && !HDO.embed ? liteJoinFromUrl() : null;
+  if (join) return viewLiteJoin($('#app'), join);
   try {
     [state.me, state.config] = await Promise.all([api('GET', '/me'), api('GET', '/config')]);
   } catch {

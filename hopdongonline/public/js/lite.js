@@ -143,15 +143,18 @@ function liteAfterLogin() {
   if (document.querySelector('[data-act=relogin]')) route();
 }
 
-/** Token + thư mục gốc cho dvDrive(). interactive=false: chỉ dùng token đang có, không mở cửa sổ Google. */
-async function liteDriveSession(force = false, interactive = true) {
+/**
+ * Token Google (không đụng tới thư mục gốc). interactive=false: chỉ dùng token đang có.
+ * prompt: 'select_account' để đổi sang Gmail khác (trang link mời khi đăng nhập nhầm Gmail).
+ */
+async function liteEnsureToken(force = false, interactive = true, prompt) {
   if (!liteClientId()) throw new Error('Trang này chưa được cấu hình Google Client ID (googleClientId trong public/js/config.js).');
   let tok = liteTokenGet();
   if (force || !tok || tok.exp < Date.now() + 60_000) {
     if (!interactive) throw new Error('Chưa đăng nhập Google Drive.');
     if (!liteLogin) {
       liteLoginAt = Date.now();
-      liteLogin = gisRequest(localStorage.getItem(LITE_CONNECTED_KEY) ? '' : 'consent').finally(() => (liteLogin = null));
+      liteLogin = gisRequest(prompt ?? (localStorage.getItem(LITE_CONNECTED_KEY) ? '' : 'consent')).finally(() => (liteLogin = null));
     }
     const r = await liteLogin;
     tok = liteTokenGet();
@@ -162,6 +165,12 @@ async function liteDriveSession(force = false, interactive = true) {
       setTimeout(liteAfterLogin, 0);
     }
   }
+  return tok;
+}
+
+/** Token + thư mục gốc cho dvDrive(). interactive=false: chỉ dùng token đang có, không mở cửa sổ Google. */
+async function liteDriveSession(force = false, interactive = true) {
+  const tok = await liteEnsureToken(force, interactive);
   const apiBase = HDO_CONFIG.driveApiBase || undefined;
   let root = storeGet(localStorage, LITE_ROOT_KEY);
   if (!root || !lite.rootChecked) {
@@ -400,7 +409,124 @@ const LITE_ROLE_HINT = {
   writer: 'Thêm, sửa thu chi, tải hoá đơn / hợp đồng',
   reader: 'Chỉ xem sổ và báo cáo, không nhập được',
 };
+// ---------- sổ công ty đã tham gia + link mời ----------
+// Danh sách sổ công ty đã tham gia (qua link mời hoặc bấm Dùng): vẫn hiện để đổi qua lại kể cả khi Google không
+// liệt kê thư mục được chia sẻ (sharedRoots trống). Quyền thật vẫn kiểm tra trên Drive mỗi lần mở.
+const LITE_JOINED_KEY = 'hdo-lite-joined';
+const PLATFORM_ORIGIN = 'https://virtual-employee-platform.vercel.app/';
+function liteJoined() {
+  const v = storeGet(localStorage, LITE_JOINED_KEY);
+  return Array.isArray(v) ? v.filter((r) => r && r.id) : [];
+}
+function liteRemember(root) {
+  if (!root || !root.id || root.owner) return;
+  const keep = liteJoined().filter((r) => r.id !== root.id);
+  const { id, name, url, ownerEmail, ownerName, canEdit } = root;
+  storeSet(localStorage, LITE_JOINED_KEY, [{ id, name, url, ownerEmail, ownerName, canEdit: !!canEdit }, ...keep].slice(0, 20));
+}
+function liteForget(id) {
+  storeSet(localStorage, LITE_JOINED_KEY, liteJoined().filter((r) => r.id !== id));
+}
+/**
+ * Link mời gửi cho nhân viên. Trong platform (…/online-contract/) → link của platform đang chạy;
+ * chạy riêng trên máy (localhost, kiểm thử) → trỏ thẳng trang này; còn lại → địa chỉ platform trên Vercel.
+ */
+function liteJoinLink(rootId, rootName, from) {
+  const root = { id: rootId, name: rootName };
+  const at = location.pathname.indexOf('/online-contract/');
+  if (at >= 0) return DocVault.joinUrl(location.origin + location.pathname.slice(0, at + 1), root, from);
+  if (/^https?:\/\/(localhost|127\.)/.test(location.origin)) {
+    return DocVault.joinUrl(location.origin + location.pathname.replace(/[^/]*$/, ''), root, from).replace(`/${DocVault.JOIN_PATH}`, '/');
+  }
+  return DocVault.joinUrl(PLATFORM_ORIGIN, root, from);
+}
+/** Khung "Gửi link này cho …": ô link + Sao chép + Chia sẻ (điện thoại). */
+function liteLinkBox(link, email, company) {
+  const text = `Mời bạn xem sổ thu chi của ${company}. Bấm link rồi đăng nhập Google bằng ${email || 'Gmail đã được mời'}: ${link}`;
+  const box = document.createElement('div');
+  box.className = 'banner ok small';
+  box.dataset.el = 'join-link';
+  box.style.margin = '12px 0';
+  box.innerHTML = `<div><b>Gửi link này cho ${esc(email || 'nhân viên')}</b> (Zalo, Messenger, email…). Họ bấm link, đăng nhập đúng Gmail đã mời là vào thẳng sổ thu chi.</div>
+    <input class="mono" readonly data-el="join-url" value="${esc(link)}" style="width:100%;margin:8px 0" onclick="this.select()">
+    <div class="actions" style="margin:0"><button class="btn sm primary" type="button" data-act="copy-link">Sao chép link</button>
+    ${navigator.share ? '<button class="btn sm" type="button" data-act="share-link">Chia sẻ…</button>' : ''}
+    <button class="btn sm" type="button" data-act="copy-msg">Sao chép kèm lời nhắn</button></div>`;
+  $('[data-act=copy-link]', box).onclick = () => copyText(link);
+  $('[data-act=copy-msg]', box).onclick = () => copyText(text);
+  const sh = $('[data-act=share-link]', box);
+  if (sh) sh.onclick = () => navigator.share({ title: `Sổ thu chi ${company}`, text, url: link }).catch(() => {});
+  return box;
+}
+
+/** Sau khi vào sổ (link mời / Dùng): mở Kế toán — trong platform là trang #/ke-toan, chạy riêng thì bản nhúng acc. */
+function liteGoAccounting() {
+  const url = platformUrl('#/ke-toan');
+  location.replace(url || `${location.pathname}?embed=acc#/acc`);
+}
+
+/**
+ * Trang link mời (?join=<id>&n=<tên>&from=<người mời>): đăng nhập Google → kiểm tra Gmail có quyền trên thư mục →
+ * dùng sổ đó và mở Kế toán. Gmail chưa được mời: báo rõ, cho đổi Gmail. Không tạo thư mục / sổ nào cho người được mời.
+ */
+async function viewLiteJoin(app, info) {
+  const C = DocVault;
+  const company = info.name || 'công ty';
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.dataset.el = 'join';
+  card.style.cssText = 'max-width:520px;margin:48px auto';
+  app.replaceChildren(card);
+  const paint = (body) => {
+    card.innerHTML = `<h2>Bạn được mời vào sổ thu chi</h2>
+      <p>Sổ của <b>${esc(company)}</b>${info.from ? `, người mời: <b>${esc(info.from)}</b>` : ''}.</p>${body}`;
+  };
+  const tryOpen = async (prompt) => {
+    paint('<p class="muted">Đang kiểm tra quyền…</p>');
+    let email = '';
+    try {
+      const tok = await liteEnsureToken(prompt !== undefined, true, prompt);
+      const drive = C.createDrive({ getToken: () => tok.token, apiBase: HDO_CONFIG.driveApiBase || undefined });
+      email = (await C.driveUser(drive).catch(() => null))?.email || '';
+      const r = await C.openSharedRoot(drive, info.rootId);
+      liteRemember(r);
+      storeSet(localStorage, LITE_ROOT_KEY, { id: r.id, name: r.name, url: r.url });
+      lite.rootChecked = false;
+      dv.session = dv.drive = dv.config = null;
+      announceStoreChanged();
+      paint(`<div class="banner ok small">Đã vào sổ <b>${esc(r.name)}</b>${r.owner ? ' (sổ của bạn)' : ` — quyền <b>${r.canEdit ? 'Nhập liệu' : 'Chỉ xem'}</b>`}. Đang mở Kế toán…</div>`);
+      setTimeout(liteGoAccounting, 400);
+    } catch (err) {
+      const notInvited = err && err.kind === 'not_invited';
+      const msg = notInvited
+        ? `Gmail <b>${esc(email || 'đang đăng nhập')}</b> chưa được mời vào sổ này (hoặc quyền đã bị thu hồi). Hãy đăng nhập bằng đúng Gmail đã được mời, hoặc nhờ người mời kiểm tra lại email.`
+        : esc((err && err.message) || String(err));
+      paint(`<div class="banner warn small">${msg}</div>
+        <div class="actions"><button class="btn primary" type="button" data-act="join-other">${email ? 'Đăng nhập bằng Gmail khác' : 'Đăng nhập Google để mở sổ'}</button>
+        ${email && !notInvited ? '<button class="btn" type="button" data-act="join-retry">Thử lại</button>' : ''}</div>`);
+      $('[data-act=join-other]', card).onclick = () => tryOpen(email ? 'select_account' : '');
+      const re = $('[data-act=join-retry]', card);
+      if (re) re.onclick = () => tryOpen();
+    }
+  };
+  // Đã có token còn hạn: kiểm tra ngay, không bắt bấm. Chưa có: cần một cú bấm (trình duyệt chặn popup tự mở).
+  const tok = liteTokenGet();
+  if (tok && tok.exp > Date.now() + 60_000) return tryOpen();
+  paint(`<p class="small muted">Đăng nhập Google bằng Gmail đã nhận lời mời. Quyền xem / nhập liệu do chủ sổ cấp trên Google Drive.</p>
+    <div class="actions"><button class="btn primary" type="button" data-act="join-login">Đăng nhập Google để mở sổ</button></div>`);
+  $('[data-act=join-login]', card).onclick = () => tryOpen('select_account');
+}
+/** Có ?join= trên địa chỉ trang → thông tin link mời (bỏ tham số khỏi địa chỉ để tải lại không chạy lại). */
+function liteJoinFromUrl() {
+  const q = new URLSearchParams(location.search);
+  if (!q.get('join')) return null;
+  const info = DocVault.parseJoinUrl(location.href);
+  history.replaceState(null, '', location.pathname + location.hash);
+  return info;
+}
+
 function liteUseRoot(root) {
+  if (root) liteRemember(root);
   storeSet(localStorage, LITE_ROOT_KEY, root);
   lite.rootChecked = false;
   dv.session = dv.drive = dv.config = null;
@@ -442,7 +568,10 @@ async function renderLiteTeam(box, d) {
     return;
   }
   const L = C.MEMBER_ROLE_LABEL;
-  const others = shared.filter((r) => r.id !== ctx.rootId);
+  // Sổ Google liệt kê là được chia sẻ + sổ đã vào qua link mời (Google có thể không liệt kê) — trừ sổ đang dùng.
+  const others = [...shared, ...liteJoined().filter((j) => !shared.some((r) => r.id === j.id))].filter((r) => r.id !== ctx.rootId);
+  const company = ctx.rootName;
+  const from = (access.ownerName || access.ownerEmail || '').slice(0, 80);
   const who = (m) => (m.name ? `<b>${esc(m.name)}</b><div class="small muted">${esc(m.email)}</div>` : `<b>${esc(m.email)}</b>`);
   const roleSel = (m) => `<select data-role="${esc(m.id)}">${['writer', 'reader'].map((r) => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${L[r]}</option>`).join('')}</select>`;
   box.innerHTML = `<h2>Nhân viên & phân quyền</h2>
@@ -450,12 +579,12 @@ async function renderLiteTeam(box, d) {
       access.owner
         ? `<div data-el="team-dash" style="margin-bottom:18px"></div>
       <h3>Quản lý quyền</h3>
-      <p class="small muted">Thư mục <b>${esc(ctx.rootName)}</b> là của bạn. Mời nhân viên bằng Gmail cá nhân của họ: họ đăng nhập app bằng Gmail đó, vào <b>Thiết lập → Sổ công ty được chia sẻ cho bạn</b> rồi bấm <b>Dùng</b>. Quyền được cấp thẳng trên Google Drive.</p>
+      <p class="small muted">Thư mục <b>${esc(ctx.rootName)}</b> là của bạn. Mời nhân viên bằng Gmail cá nhân của họ, rồi <b>gửi link mời</b> (nút 🔗) qua Zalo / email: họ bấm link, đăng nhập đúng Gmail đó là vào thẳng sổ thu chi. Quyền được cấp thẳng trên Google Drive.</p>
       <div class="table-wrap"><table class="t" data-el="members"><thead><tr><th>Người</th><th>Quyền</th><th></th></tr></thead><tbody>
         ${members
           .map(
             (m) => `<tr><td>${who(m)}</td><td>${m.role === 'owner' ? `<b>${L.owner}</b>` : `${roleSel(m)}<div class="small muted">${esc(LITE_ROLE_HINT[m.role])}</div>`}</td>
-          <td class="right">${m.role === 'owner' ? '' : `<button class="btn sm danger" type="button" data-rm="${esc(m.id)}">Thu hồi</button>`}</td></tr>`,
+          <td class="right">${m.role === 'owner' ? '' : `<button class="btn sm" type="button" data-link="${esc(m.email)}" title="Lấy link mời gửi cho ${esc(m.email)}">🔗 Link mời</button> <button class="btn sm danger" type="button" data-rm="${esc(m.id)}">Thu hồi</button>`}</td></tr>`,
           )
           .join('')}
       </tbody></table></div>
@@ -464,6 +593,7 @@ async function renderLiteTeam(box, d) {
         <label class="f"><span>Quyền</span><select name="role"><option value="writer">${L.writer} — ${LITE_ROLE_HINT.writer}</option><option value="reader">${L.reader} — ${LITE_ROLE_HINT.reader}</option></select></label>
         <div class="form-foot" style="align-self:end"><button class="btn primary" type="submit">Mời</button></div>
       </form>
+      <div data-el="invite-link"></div>
       <p class="small muted" style="margin:10px 0 0">Google gửi email báo cho người được mời. Nhân viên “Nhập liệu” thấy và sửa được mọi file trong thư mục <b>${esc(ctx.rootName)}</b> trên Drive (Google Drive không chia quyền nhỏ hơn); họ không tự mời thêm người khác được. Thu hồi quyền thì họ không mở được sổ nữa, dữ liệu họ đã nhập vẫn giữ nguyên.</p>`
         : `<div class="key-status on"><span class="dot"></span><div>Đang dùng sổ công ty <b>${esc(ctx.rootName)}</b> do <b>${esc(access.ownerName || access.ownerEmail || 'chủ thư mục')}</b> chia sẻ — quyền <b>${access.canEdit ? L.writer : L.reader}</b>.</div></div>
       <p class="small muted">Chỉ chủ thư mục mời hoặc thu hồi được nhân viên.</p>
@@ -482,7 +612,11 @@ async function renderLiteTeam(box, d) {
         : access.owner
           ? '<p class="small muted" style="margin-top:12px">Chưa có sổ công ty nào chia sẻ cho Gmail này.</p>'
           : ''
-    }`;
+    }
+    <form data-el="join-form" class="row" style="margin-top:12px;align-items:end">
+      <label class="f" style="flex:1"><span>Có link mời vào sổ công ty khác? Dán vào đây</span><input name="link" required placeholder="https://…/online-contract/?join=…"></label>
+      <div class="form-foot" style="align-self:end"><button class="btn" type="submit">Mở sổ</button></div>
+    </form>`;
   const refresh = () => renderLiteTeam(box, d);
   if (access.owner) renderLiteTeamDash($('[data-el=team-dash]', box), members);
   const inv = $('[data-el=invite]', box);
@@ -492,12 +626,14 @@ async function renderLiteTeam(box, d) {
       busy($('button[type=submit]', inv), async () => {
         const email = inv.email.value.trim();
         const role = inv.role.value;
-        const link = location.origin + location.pathname.replace(/[^/]*$/, '');
+        const link = liteJoinLink(ctx.rootId, company, from);
         await C.addMember(ctx.drive, ctx.rootId, email, role, {
-          message: `Mời bạn cùng dùng sổ thu chi / kế toán của công ty. Mở ${link}, đăng nhập Google bằng Gmail này, vào Thiết lập → "Sổ công ty được chia sẻ cho bạn" rồi bấm "Dùng". Trên app điện thoại: Cài đặt → Sổ công ty.`,
+          message: `Mời bạn cùng dùng sổ thu chi / kế toán của ${company}. Bấm link sau rồi đăng nhập Google bằng Gmail này: ${link}`,
         });
         toast(`Đã mời ${email} (${L[role]}).`, 'ok');
-        refresh();
+        await refresh();
+        const slot = $('[data-el=invite-link]', box);
+        if (slot) slot.replaceChildren(liteLinkBox(link, email.trim().toLowerCase(), company));
       });
     };
   box.querySelectorAll('[data-role]').forEach((sel) => {
@@ -521,13 +657,41 @@ async function renderLiteTeam(box, d) {
       });
     };
   });
+  box.querySelectorAll('[data-link]').forEach((b) => {
+    b.onclick = () => {
+      const slot = $('[data-el=invite-link]', box);
+      slot.replaceChildren(liteLinkBox(liteJoinLink(ctx.rootId, company, from), b.dataset.link, company));
+      slot.scrollIntoView({ block: 'nearest' });
+    };
+  });
+  // Dùng sổ khác: kiểm tra quyền trước (sổ nhớ từ link mời có thể đã bị thu hồi) rồi mới đổi + tải lại.
+  const useRoot = async (rootId) => {
+    try {
+      const r = await C.openSharedRoot(ctx.drive, rootId);
+      liteUseRoot(r.owner ? { id: r.id, name: r.name, url: r.url } : r);
+    } catch (err) {
+      if (err && err.kind === 'not_invited') {
+        liteForget(rootId);
+        refresh();
+      }
+      throw err;
+    }
+  };
   box.querySelectorAll('[data-use]').forEach((b) => {
     b.onclick = () => {
       const r = others.find((x) => x.id === b.dataset.use);
       if (!confirm(`Dùng sổ công ty "${r.name}" của ${r.ownerEmail || r.ownerName || 'chủ thư mục'}? Trang sẽ tải lại.`)) return;
-      liteUseRoot({ id: r.id, name: r.name, url: r.url });
+      busy(b, () => useRoot(r.id));
     };
   });
+  const jf = $('[data-el=join-form]', box);
+  jf.onsubmit = (e) => {
+    e.preventDefault();
+    const info = C.parseJoinUrl(jf.link.value);
+    if (!info) return toast('Không đọc được link mời. Hãy dán nguyên link người mời gửi.', 'error');
+    if (info.rootId === ctx.rootId) return toast('Bạn đang dùng sổ này rồi.', 'ok');
+    busy($('button[type=submit]', jf), () => useRoot(info.rootId));
+  };
   const mine = $('[data-act=use-mine]', box);
   if (mine) mine.onclick = () => liteUseRoot(null);
 }

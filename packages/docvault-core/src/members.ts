@@ -159,6 +159,100 @@ export async function sharedRoots(drive: DriveClient): Promise<SharedRoot[]> {
     }));
 }
 
+// ---------------------------------------------------------------------------
+// Link mời: chủ gửi link (Zalo, email…) → người nhận bấm, đăng nhập Gmail đã được mời → vào thẳng sổ công ty.
+// Link chỉ mang ID thư mục gốc + tên để hiển thị; quyền thật vẫn là permission trên Drive, nên ai cầm link mà
+// Gmail chưa được mời thì không mở được gì.
+// ---------------------------------------------------------------------------
+
+/** Đường dẫn web (bản lite) nhận link mời: <WEB_APP_URL>online-contract/?join=<id>&n=<tên> */
+export const JOIN_PATH = 'online-contract/';
+
+export interface JoinInfo {
+  rootId: string;
+  /** Tên công ty / thư mục để hiện trước khi đăng nhập (không tin cậy: chỉ để hiển thị) */
+  name?: string;
+  /** Người mời (để hiển thị) */
+  from?: string;
+}
+
+// ID Drive: chữ, số, - _. Dán ID trần thì đòi đủ dài (tránh nhận nhầm một từ); trong link thì chỉ cần đúng ký tự.
+const ID_RE = /^[A-Za-z0-9_-]{10,128}$/;
+const LINK_ID_RE = /^[A-Za-z0-9_-]{2,128}$/;
+
+/** Link mời vào sổ công ty. base: địa chỉ web, ví dụ https://virtual-employee-platform.vercel.app/ */
+export function joinUrl(base: string, root: { id: string; name?: string }, from?: string): string {
+  const b = base.endsWith('/') ? base : `${base}/`;
+  const q = new URLSearchParams({ join: root.id });
+  if (root.name) q.set('n', root.name.slice(0, 80));
+  if (from) q.set('from', from.slice(0, 80));
+  return `${b}${JOIN_PATH}?${q}`;
+}
+
+/**
+ * Đọc link mời (dán nguyên link, link thư mục Google Drive, hoặc chỉ ID). Không phải link mời → null.
+ * Chấp nhận cả link thư mục Drive (drive.google.com/drive/folders/<id>) vì email mời của Google chứa link đó.
+ */
+export function parseJoinUrl(text: string): JoinInfo | null {
+  const s = String(text ?? '').trim();
+  if (!s) return null;
+  if (ID_RE.test(s)) return { rootId: s };
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  const join = u.searchParams.get('join') || new URLSearchParams(u.hash.split('?')[1] ?? '').get('join');
+  if (join && LINK_ID_RE.test(join)) {
+    const name = u.searchParams.get('n') || undefined;
+    const from = u.searchParams.get('from') || undefined;
+    return { rootId: join, name, from };
+  }
+  if (!/(^|\.)google\.com$/.test(u.hostname)) return null;
+  const folder = /\/folders\/([A-Za-z0-9_-]+)/.exec(u.pathname)?.[1] || (u.searchParams.get('id') ?? '');
+  return LINK_ID_RE.test(folder) ? { rootId: folder } : null;
+}
+
+/** Lỗi khi mở link mời: Gmail đang đăng nhập không có quyền / link không phải sổ công ty. */
+export class JoinError extends DriveError {
+  readonly kind: 'not_invited' | 'not_root';
+  constructor(message: string, kind: 'not_invited' | 'not_root') {
+    super(message, kind === 'not_invited' ? 404 : 400, kind);
+    this.name = 'JoinError';
+    this.kind = kind;
+  }
+}
+
+/**
+ * Mở thư mục gốc theo ID trong link mời, kiểm tra Gmail đang đăng nhập có quyền.
+ * 404 / 403 → JoinError('not_invited'); thư mục không phải thư mục gốc của app → JoinError('not_root').
+ */
+export async function openSharedRoot(drive: DriveClient, rootId: string): Promise<SharedRoot & { owner: boolean }> {
+  let f: RawRoot & { mimeType?: string; trashed?: boolean; appProperties?: Record<string, string> };
+  try {
+    f = (await drive.getFile(rootId, `${ROOT_FIELDS},mimeType,trashed,appProperties`)) as typeof f;
+  } catch (err) {
+    if (err instanceof DriveError && (err.status === 404 || err.status === 403)) {
+      throw new JoinError('Gmail này chưa được mời vào sổ công ty (hoặc quyền đã bị thu hồi).', 'not_invited');
+    }
+    throw err;
+  }
+  if (f.trashed) throw new JoinError('Sổ công ty này đã bị xoá trên Google Drive.', 'not_invited');
+  if (f.mimeType && f.mimeType !== FOLDER_MIME) throw new JoinError('Link này không phải link mời vào sổ công ty.', 'not_root');
+  const c = f.capabilities ?? {};
+  const owner = f.ownedByMe !== false;
+  return {
+    id: f.id,
+    name: f.name,
+    url: f.webViewLink || `https://drive.google.com/drive/folders/${f.id}`,
+    ownerEmail: f.owners?.[0]?.emailAddress?.toLowerCase(),
+    ownerName: f.owners?.[0]?.displayName,
+    canEdit: owner || (c.canAddChildren ?? c.canEdit ?? false),
+    owner,
+  };
+}
+
 /** Thư mục gốc của chính mình (không tính thư mục được chia sẻ). */
 export async function ownRoots(drive: DriveClient): Promise<DriveFile[]> {
   const { files } = await drive.listFiles(`mimeType=${qstr(FOLDER_MIME)} and appProperties has { key=${qstr(ROOT_PROP)} and value='1' } and trashed=false`, {
