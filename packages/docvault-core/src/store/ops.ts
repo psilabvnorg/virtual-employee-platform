@@ -223,6 +223,49 @@ export function liveData(state: State, t: StoreTable, id: string): Rec | undefin
   return r && !r.deleted ? r.data : undefined;
 }
 
+/** JSON với khoá đã sắp xếp — so sánh hai bản ghi không phụ thuộc thứ tự trường. */
+function canon(x: unknown): string {
+  if (Array.isArray(x)) return `[${x.map(canon).join(',')}]`;
+  if (x && typeof x === 'object')
+    return `{${Object.keys(x as Rec)
+      .filter((k) => (x as Rec)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canon((x as Rec)[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(x) ?? 'null';
+}
+
+export interface RestoreDiff {
+  ops: Op[];
+  /** Theo bảng: added = dòng lấy lại (hiện không có), removed = dòng bỏ đi (bản sao không có), changed = trả về như cũ */
+  tables: Record<string, { added: number; removed: number; changed: number }>;
+}
+
+/**
+ * Các op đưa trạng thái hiện tại về đúng tập bản ghi `target` (bản sao đầu ngày). Ghi thành commit mới với HLC mới
+ * nên thắng mọi bản ghi hiện có (LWW), kể cả bản ghi đã bị truncate; lịch sử commit cũ không bị sửa.
+ */
+export function restoreDiff(state: State, target: RecordRow[]): RestoreDiff {
+  const want = new Map<string, RecordRow>();
+  for (const r of target) if (!r.deleted && r.data) want.set(recKey(r.t, r.id), r);
+  const ops: Op[] = [];
+  const tables: RestoreDiff['tables'] = {};
+  const bump = (t: string, k: 'added' | 'removed' | 'changed') => ((tables[t] ??= { added: 0, removed: 0, changed: 0 })[k] += 1);
+  for (const [k, r] of want) {
+    const cur = state.records.get(k);
+    const live = cur && !cur.deleted && cur.data ? cur.data : undefined;
+    if (live && canon(live) === canon(r.data)) continue;
+    ops.push({ t: r.t, op: 'put', id: r.id, data: r.data! });
+    bump(r.t, live ? 'changed' : 'added');
+  }
+  for (const [k, cur] of state.records) {
+    if (cur.deleted || !cur.data || want.has(k)) continue;
+    ops.push({ t: cur.t, op: 'del', id: cur.id });
+    bump(cur.t, 'removed');
+  }
+  return { ops, tables };
+}
+
 /** Bỏ các trường undefined (JSON không giữ, và để so sánh ổn định). */
 export function clean<T extends Rec>(x: T): T {
   const out: Rec = {};

@@ -14,8 +14,8 @@ import type { TxLogRow } from '../accounting/txlog.ts';
 import { type Book, type CompanySettings, defaultCompany, type Invoice, type JournalEntry } from '../accounting/types.ts';
 import type { DriveClient } from '../drive.ts';
 import { DriveError } from '../drive.ts';
-import { DriveLog } from './drive-log.ts';
-import { HlcClock, newDeviceId } from './hlc.ts';
+import { type DailyCopy, DriveLog } from './drive-log.ts';
+import { HlcClock, hlcString, newDeviceId } from './hlc.ts';
 import {
   applyCommit,
   type Commit,
@@ -32,6 +32,8 @@ import {
   type Rec,
   type RecordRow,
   recKey,
+  type RestoreDiff,
+  restoreDiff,
   type Snapshot,
   type State,
   STORE_FORMAT,
@@ -112,6 +114,25 @@ interface Meta {
   truncatedAt: string;
   /** Không hỏi "xoá dữ liệu mẫu trước khi nhập thật?" nữa */
   demoKeep: boolean;
+  /** yyyymmdd: ngày máy này đã xử lý xong bản sao đầu ngày (yesterday.json) — mỗi ngày chỉ làm một lần */
+  dailyDay: string;
+}
+
+/** Thay đổi khi khôi phục, theo bảng (để hiện cho người dùng trước khi bấm). */
+export interface RestorePreview {
+  /** yyyymmdd: ngày của bản sao */
+  day: string;
+  /** ISO: lúc chụp bản sao */
+  at: string;
+  added: number;
+  removed: number;
+  changed: number;
+  tables: { table: string; label: string; added: number; removed: number; changed: number }[];
+}
+
+export interface RestoreResult extends RestorePreview {
+  /** Trạng thái ngay trước khi khôi phục — đưa vào undoRestore() để hoàn tác */
+  before: RecordRow[];
 }
 
 const TABLE_LABEL: Record<string, string> = {
@@ -221,6 +242,7 @@ export class JsonStore {
       flags: Array.isArray(m.flags) ? (m.flags as LateFlag[]) : [],
       truncatedAt: String(m.truncatedAt ?? ''),
       demoKeep: !!m.demoKeep,
+      dailyDay: String(m.dailyDay ?? ''),
     };
     const s = new JsonStore(o, meta);
     for (const r of data.records) s.state.records.set(recKey(r.t, r.id), r);
@@ -869,6 +891,7 @@ export class JsonStore {
     try {
       await this.push(log);
       const pulled = await this.pull(log);
+      await this.maybeDailyCopy(log);
       await this.maybeSnapshot(log);
       this.meta.lastSync = new Date(this.wall()).toISOString();
       await this.persist.write({ meta: { lastSync: this.meta.lastSync } });
@@ -996,6 +1019,100 @@ export class JsonStore {
     return r.changed.length ? 1 : 0;
   }
 
+  // =====================================================================
+  // bản sao đầu ngày (yesterday.json) + khôi phục
+  // =====================================================================
+  /**
+   * Lần đồng bộ đầu tiên mỗi ngày (mở web / app): nếu trên Drive chưa có bản sao của hôm nay thì chụp toàn bộ sổ ghi đè
+   * vào yesterday.json. Chỉ chụp khi trong sổ chưa có thay đổi nào từ 0h hôm nay (giờ VN) — nếu đã có (ví dụ máy
+   * offline sửa từ sáng rồi mới đồng bộ) thì giữ bản sao cũ, để không ghi đè bản tốt bằng dữ liệu có thể đã nhập sai.
+   */
+  private async maybeDailyCopy(log: DriveLog): Promise<void> {
+    const today = isoToday(this.wall());
+    if (this.meta.dailyDay === today || this.readOnly || this.empty) return;
+    const done = async () => {
+      this.meta.dailyDay = today;
+      await this.persist.write({ meta: { dailyDay: today } });
+    };
+    try {
+      const cur = await log.findDaily();
+      if (cur && cur.day >= today) return await done();
+      const cut = hlcString(vnMidnight(today), 0, '');
+      for (const r of this.state.records.values()) if (r.hlc >= cut) return await done();
+      const copy: DailyCopy = {
+        v: STORE_FORMAT,
+        day: today,
+        at: new Date(this.wall()).toISOString(),
+        device: this.meta.device,
+        user: this.user || undefined,
+        hlc: this.clock.last,
+        truncatedAt: this.state.truncatedAt,
+        records: [...this.state.records.values()],
+      };
+      await log.putDaily(copy, cur?.id);
+      await done();
+    } catch (err) {
+      // chỉ có quyền xem: không ghi được, để máy của người nhập liệu ghi. Lỗi khác: thử lại ở lần đồng bộ sau.
+      if (err instanceof DriveError && err.status === 403) return await done();
+      console.warn('[sổ] không ghi được bản sao đầu ngày', err);
+    }
+  }
+
+  /** Đọc bản sao đầu ngày trên Drive (null = chưa có). */
+  async loadDailyCopy(): Promise<DailyCopy | null> {
+    const log = this.log_;
+    if (!log) return null;
+    const f = await log.findDaily();
+    if (!f) return null;
+    const copy = await log.readJson<DailyCopy>(f.id);
+    if ((copy.v ?? 1) > STORE_FORMAT) throw new DriveError('Bản sao do bản app mới hơn ghi. Hãy cập nhật app để khôi phục.', 0, 'newer_format');
+    return Array.isArray(copy.records) ? copy : null;
+  }
+
+  private summarize(d: RestoreDiff, copy: Pick<DailyCopy, 'day' | 'at'>): RestorePreview {
+    const tables = Object.entries(d.tables).map(([table, n]) => ({ table, label: TABLE_LABEL[table] ?? table, ...n }));
+    const sum = (k: 'added' | 'removed' | 'changed') => tables.reduce((s, x) => s + x[k], 0);
+    return { day: copy.day, at: copy.at, added: sum('added'), removed: sum('removed'), changed: sum('changed'), tables };
+  }
+
+  /** Xem trước: khôi phục về bản sao đầu ngày sẽ đổi những gì (null = chưa có bản sao). */
+  async previewRestore(): Promise<RestorePreview | null> {
+    await this.flush();
+    const copy = await this.loadDailyCopy();
+    return copy ? this.summarize(restoreDiff(this.state, copy.records), copy) : null;
+  }
+
+  /**
+   * Đưa sổ về đúng bản sao đầu ngày, bằng MỘT commit mới (đồng bộ sang mọi máy như mọi lần ghi khác; lịch sử cũ giữ
+   * nguyên). Trả về trạng thái trước khi khôi phục để hoàn tác.
+   */
+  async restoreDaily(): Promise<RestoreResult | null> {
+    await this.sync(); // lấy thay đổi mới nhất của máy khác trước khi so
+    const copy = await this.loadDailyCopy();
+    if (!copy) return null;
+    const before = [...this.state.records.values()];
+    const preview = await this.applyRecords(copy.records, 'Khôi phục dữ liệu', `về đầu ngày ${fmtDate(copy.day)}`, copy);
+    return { ...preview, before };
+  }
+
+  /** Hoàn tác một lần khôi phục (truyền `before` của restoreDaily). */
+  async undoRestore(before: RecordRow[]): Promise<RestorePreview> {
+    return this.applyRecords(before, 'Hoàn tác khôi phục', '', { day: isoToday(this.wall()), at: new Date(this.wall()).toISOString() });
+  }
+
+  private async applyRecords(target: RecordRow[], action: string, detail: string, copy: Pick<DailyCopy, 'day' | 'at'>): Promise<RestorePreview> {
+    await this.flush();
+    const d = restoreDiff(this.state, target);
+    const preview = this.summarize(d, copy);
+    if (!d.ops.length) return preview;
+    const counts = [preview.added && `lấy lại ${preview.added}`, preview.removed && `bỏ ${preview.removed}`, preview.changed && `trả lại ${preview.changed}`].filter(Boolean).join(', ');
+    await this.transaction(action, [detail, counts && `${counts} dòng`].filter(Boolean).join(' · '), () => {
+      for (const op of d.ops) this.op(op);
+    });
+    await this.sync(); // gửi ngay để máy khác thấy (offline: commit nằm trong hàng chờ, gửi khi có mạng)
+    return preview;
+  }
+
   /** seq liền mạch lớn nhất đã áp dụng của từng thiết bị. */
   private coversNow(): Record<string, number> {
     const out = { ...this.meta.covers };
@@ -1082,6 +1199,10 @@ const fmtDate = (v: unknown) => {
   const s = String(v ?? '');
   return /^\d{8}$/.test(s) ? `${s.slice(6, 8)}/${s.slice(4, 6)}/${s.slice(0, 4)}` : s;
 };
+/** 0h (giờ Việt Nam) của ngày yyyymmdd, ms */
+function vnMidnight(day: string): number {
+  return Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8))) - 7 * 3_600_000;
+}
 /** yyyymmdd theo giờ Việt Nam */
 function isoToday(ms: number): string {
   const d = new Date(ms + 7 * 3_600_000);

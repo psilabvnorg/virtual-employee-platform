@@ -11,7 +11,8 @@ import { autoCropEnabled, lastScanner, setAutoCrop } from '../lib/capture';
 import { aiReadEnabled, getApiKey, setAiRead } from '../lib/extract';
 import { AiKeyField } from '../components/AiKeyField';
 import { AccountList } from '../components/AccountPicker';
-import { cachedCompany, createDemo, online as cashOnline, removeDemo, saveDefaultVat, syncNow, useBook } from '../lib/cashbook';
+import { cachedCompany, createDemo, online as cashOnline, previewRestore, removeDemo, restoreDaily, saveDefaultVat, syncNow, undoRestore, useBook } from '../lib/cashbook';
+import type { RestorePreview, RestoreResult } from 'docvault-core';
 import { trashDrivePdfs, wipeBookData } from '../lib/wipe';
 import { SyncChip } from './CashBook';
 import { DEFAULT_VAT_OPTIONS, defaultVatOf } from 'docvault-core';
@@ -80,6 +81,50 @@ export default function Settings() {
     } finally {
       setDataBusy('');
     }
+  }
+  // Khôi phục về bản sao đầu ngày (yesterday.json)
+  const [restorePv, setRestorePv] = useState<RestorePreview | null>(null);
+  const [undoBefore, setUndoBefore] = useState<RestoreResult['before'] | null>(null);
+  const fmtDay = (d: string) => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`;
+  async function checkRestore() {
+    if (!cashOnline()) return setDataMsg(t('wipe_offline'));
+    setDataBusy(t('restore_checking'));
+    setDataMsg('');
+    setUndoBefore(null);
+    try {
+      const pv = await previewRestore();
+      if (!pv) setDataMsg(t('restore_none'));
+      else if (!pv.added && !pv.removed && !pv.changed) setDataMsg(t('restore_same', { day: fmtDay(pv.day) }));
+      else setRestorePv(pv);
+    } catch (err) {
+      setDataMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDataBusy('');
+    }
+  }
+  async function doRestore() {
+    const day = restorePv ? fmtDay(restorePv.day) : '';
+    setRestorePv(null);
+    setDataBusy(t('restore_busy'));
+    setDataMsg('');
+    try {
+      const r = await restoreDaily();
+      if (!r) setDataMsg(t('restore_none'));
+      else {
+        setUndoBefore(r.before);
+        setDataMsg(t('restore_done', { day }));
+      }
+    } catch (err) {
+      setDataMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDataBusy('');
+    }
+  }
+  async function doUndoRestore() {
+    if (!undoBefore) return;
+    const before = undoBefore;
+    setUndoBefore(null);
+    await dataAction(t('restore_busy'), () => undoRestore(before), t('restore_undone'));
   }
   const { queueCount, drainQueue, draining } = useOfflineQueue();
   // Sổ công ty dùng chung: chỉ chủ thư mục gốc mới tạo / xoá dữ liệu cả sổ, xoá PDF trên Drive.
@@ -309,6 +354,15 @@ export default function Settings() {
             </div>
             {isOwner && <div className="bg-surface rounded-2xl p-4 space-y-2 mt-3">
               <p className="text-fg font-semibold">{t('data_title')}</p>
+              <p className="text-dim text-xs leading-relaxed">{t('restore_hint')}</p>
+              <button type="button" disabled={!store || !!dataBusy} onClick={() => void checkRestore()} className="w-full min-h-[44px] rounded-xl border border-accent/40 text-accent text-sm font-semibold active:opacity-70 disabled:opacity-50">
+                {t('restore_day')}
+              </button>
+              {undoBefore && !dataBusy && (
+                <button type="button" onClick={() => void doUndoRestore()} className="w-full min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70">
+                  {t('restore_undo')}
+                </button>
+              )}
               <p className="text-dim text-xs leading-relaxed">{store?.hasDemo() ? t('data_has_demo') : t('data_no_demo')}</p>
               {store?.hasDemo() ? (
                 <button type="button" disabled={!!dataBusy} onClick={() => dataAction(t('demo_deleting'), removeDemo, t('demo_deleted'))} className="w-full min-h-[44px] rounded-xl border border-muted text-fg2 text-sm font-semibold active:opacity-70 disabled:opacity-50">
@@ -429,6 +483,26 @@ export default function Settings() {
         </section>
       </div>
 
+      <ConfirmDialog
+        open={!!restorePv}
+        title={restorePv ? t('restore_title', { day: fmtDay(restorePv.day) }) : ''}
+        message={
+          restorePv
+            ? t('restore_warning', {
+                day: fmtDay(restorePv.day),
+                time: new Date(restorePv.at).toLocaleTimeString(i18n.language === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' }),
+                added: restorePv.added,
+                removed: restorePv.removed,
+                changed: restorePv.changed,
+                tables: restorePv.tables.map((x) => x.label).join(', '),
+              })
+            : ''
+        }
+        confirmLabel={t('restore_confirm')}
+        danger
+        onConfirm={() => void doRestore()}
+        onCancel={() => setRestorePv(null)}
+      />
       <ConfirmDialog
         open={showTruncate}
         title={t('truncate_title')}

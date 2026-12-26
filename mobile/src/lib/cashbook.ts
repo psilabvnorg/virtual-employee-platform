@@ -19,6 +19,8 @@ import {
   type CashTxInput,
   type JsonBookSettings,
   type JsonStore,
+  type RestorePreview,
+  type RestoreResult,
   type SyncStatus,
   appendCashTx,
   deleteCashTx,
@@ -205,6 +207,19 @@ export async function truncateAll(): Promise<void> {
   await s.truncateAll();
   await (await getDocsDb()).clear(DOCS);
   notifyDocs();
+}
+
+/** Khôi phục về bản sao đầu ngày (yesterday.json, app tự lưu lần mở đầu tiên mỗi ngày): xem trước / làm / hoàn tác. */
+export async function previewRestore(): Promise<RestorePreview | null> {
+  const s = await getBook();
+  await s.sync();
+  return s.previewRestore();
+}
+export async function restoreDaily(): Promise<RestoreResult | null> {
+  return (await getBook()).restoreDaily();
+}
+export async function undoRestore(before: RestoreResult['before']): Promise<void> {
+  await (await getBook()).undoRestore(before);
 }
 
 /** File Excel (.xlsx) của sổ — chạy cả khi offline. */

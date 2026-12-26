@@ -902,6 +902,47 @@ function accTruncateModal(a) {
   input.focus();
 }
 
+/**
+ * Khôi phục về bản sao đầu ngày (yesterday.json — app tự lưu lần mở đầu tiên mỗi ngày): xem trước số dòng thay đổi,
+ * xác nhận, sau khi xong cho hoàn tác.
+ */
+async function accRestoreModal(a, btn) {
+  const s = a.store || a.ctx.acc;
+  const day = (d) => `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`;
+  let pv;
+  await busy(btn, async () => {
+    await s.sync();
+    pv = await s.previewRestore();
+  });
+  if (pv === undefined) return; // lỗi đã báo
+  if (!pv) return toast('Chưa có bản sao. App tự lưu bản sao lần đầu mở mỗi ngày.');
+  if (!pv.added && !pv.removed && !pv.changed) return toast(`Sổ đang giống bản sao đầu ngày ${day(pv.day)}, không có gì để khôi phục.`, 'ok');
+  const time = new Date(pv.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  const rows = pv.tables.map((x) => `<tr><td>${esc(x.label)}</td><td class="right">${x.added}</td><td class="right">${x.removed}</td><td class="right">${x.changed}</td></tr>`).join('');
+  const m = modal(`Khôi phục về đầu ngày ${day(pv.day)}`, `<p>Sổ sẽ trở về bản sao lưu lúc <b>${time}</b> ngày <b>${day(pv.day)}</b>.</p>
+    <table class="t small"><thead><tr><th>Bảng</th><th class="right">Lấy lại</th><th class="right">Bỏ đi</th><th class="right">Trả lại như cũ</th></tr></thead><tbody>${rows}</tbody></table>
+    <ul class="small"><li>Mọi thứ nhập sau lúc đó, <b>trên mọi máy</b>, sẽ mất.</li><li>Có thể hoàn tác ngay sau khi khôi phục.</li></ul>
+    <div class="form-foot"><button class="btn danger" type="button" data-act="ok">Khôi phục</button></div>`);
+  const ok = $('[data-act=ok]', m.el);
+  ok.onclick = () => busy(ok, async () => {
+    const r = await s.restoreDaily();
+    accDirty();
+    m.close();
+    if (!r) return toast('Chưa có bản sao để khôi phục.');
+    route();
+    const u = modal('Đã khôi phục', `<p>Sổ đã về đầu ngày <b>${day(r.day)}</b>. Máy khác đổi theo khi đồng bộ.</p>
+      <div class="form-foot"><button class="btn" type="button" data-act="undo">Hoàn tác khôi phục</button></div>`);
+    const undo = $('[data-act=undo]', u.el);
+    undo.onclick = () => busy(undo, async () => {
+      await s.undoRestore(r.before);
+      accDirty();
+      u.close();
+      toast('Đã hoàn tác khôi phục.', 'ok');
+      route();
+    });
+  });
+}
+
 /** Khung "Dữ liệu" ở Thiết lập. */
 /** Mình là chủ thư mục gốc đang dùng (nhớ theo thư mục; lỗi mạng → coi như chủ, Drive vẫn tự chặn quyền). */
 async function accIsOwner(ctx) {
@@ -912,6 +953,8 @@ async function accIsOwner(ctx) {
 function accDataCardHtml(store) {
   return `<div class="card acc-w" id="acc-data"><h2>Dữ liệu</h2>
     <p class="small muted">${store.hasDemo() ? 'Sổ đang có <b>dữ liệu mẫu</b> (để làm quen) — xoá khi bắt đầu nhập thật.' : 'Dữ liệu mẫu giúp xem thử Thu chi, báo cáo, Xuất Excel.'} Áp dụng cho cả Thu chi lẫn Kế toán, trên mọi máy dùng chung sổ.</p>
+    ${typeof store.restoreDaily === 'function' ? `<p class="small muted">Mỗi ngày, lần đầu mở web / app sẽ tự lưu một bản sao của sổ. Lỡ xoá hoặc nhập sai thì đưa cả sổ về bản sao đó.</p>
+    <div class="actions"><button class="btn" type="button" data-act="restore">Khôi phục về đầu ngày</button></div>` : ''}
     <div class="actions">${store.hasDemo() ? '<button class="btn" type="button" data-act="demo-del">Xoá dữ liệu mẫu</button>' : '<button class="btn" type="button" data-act="demo-add">Tạo dữ liệu mẫu</button>'}
       <span style="flex:1"></span><button class="btn danger" type="button" data-act="truncate">Xoá toàn bộ dữ liệu</button></div></div>`;
 }
@@ -928,6 +971,8 @@ function accBindDataCard(a, scope) {
   if (del) del.onclick = (e) => accDemoDelete(a, e.target);
   const tr = $('[data-act=truncate]', scope);
   if (tr) tr.onclick = () => accTruncateModal(a);
+  const rs = $('[data-act=restore]', scope);
+  if (rs) rs.onclick = (e) => accRestoreModal(a, e.target);
 }
 
 // ---------- trang Nhật ký giao dịch ----------

@@ -1,15 +1,33 @@
 // Nhật ký commit + snapshot của sổ JSON trên Google Drive (task5.md mục 3):
 //   <Root>/.data/book-<bookId>/ { book.json, commits/c-<hlc>-<seq>.json, snapshots/s-<hlc>.json }
 // Chạy trên DriveClient nên dùng được cả với Drive thật (quyền drive.file), bộ giả lập trên máy (local/google.ts) và
-// Drive giả trong kiểm thử. Không file nào bị ghi đè: mỗi lần lưu là một file mới.
+// Drive giả trong kiểm thử. Không file commit / snapshot nào bị ghi đè: mỗi lần lưu là một file mới. Riêng
+// yesterday.json (bản sao đầu ngày) là một file duy nhất, mỗi ngày ghi đè một lần.
 import { type DriveClient, DriveError, type DriveFile, FOLDER_MIME, qstr } from '../drive.ts';
-import { type Commit, type Snapshot, STORE_FORMAT } from './ops.ts';
+import { type Commit, type RecordRow, type Snapshot, STORE_FORMAT } from './ops.ts';
 
 export const DATA_FOLDER_NAME = '.data';
 export const BOOK_FILE = 'book.json';
 export const KIND_PROP = 'dvKind';
 export const BOOK_PROP = 'dvBook';
 export const COMMIT_PROP = 'dvCommit';
+/** Bản sao toàn bộ sổ chụp lần mở app đầu tiên mỗi ngày (trước khi ai sửa gì trong ngày) — để "Khôi phục về hôm qua". */
+export const DAILY_FILE = 'yesterday.json';
+export const DAY_PROP = 'dvDay';
+
+export interface DailyCopy {
+  v: number;
+  /** yyyymmdd (giờ VN): ngày chụp — dữ liệu là trạng thái trước mọi thay đổi của ngày này */
+  day: string;
+  /** ISO, lúc chụp */
+  at: string;
+  device: string;
+  user?: string;
+  hlc: string;
+  truncatedAt: string;
+  /** Mọi bản ghi, kể cả bia mộ */
+  records: RecordRow[];
+}
 
 export interface BookMeta {
   v: number;
@@ -174,6 +192,29 @@ export class DriveLog {
       mimeType: 'application/json',
       appProperties: { [KIND_PROP]: 'snapshot', [BOOK_PROP]: this.bookId },
     });
+  }
+
+  // ---------- bản sao đầu ngày (yesterday.json) ----------
+  /** File bản sao đầu ngày của sổ (mới nhất nếu lỡ có hai file do hai máy cùng tạo), null = chưa có. */
+  async findDaily(): Promise<{ id: string; day: string } | null> {
+    const files = await this.drive.listAll(`${qstr(this.folderId)} in parents and name=${qstr(DAILY_FILE)} and trashed=false`, { fields: 'id,name,appProperties' });
+    let best: { id: string; day: string } | null = null;
+    for (const f of files) {
+      const day = f.appProperties?.[DAY_PROP] ?? '';
+      if (!best || day > best.day) best = { id: f.id, day };
+    }
+    return best;
+  }
+
+  /** Ghi bản sao: có file rồi thì ghi đè (chỉ giữ một bản), chưa có thì tạo. */
+  async putDaily(copy: DailyCopy, existingId?: string): Promise<void> {
+    const appProperties = { [KIND_PROP]: 'daily', [BOOK_PROP]: this.bookId, [DAY_PROP]: copy.day };
+    if (existingId) {
+      await this.drive.updateContent(existingId, enc(copy), 'application/json');
+      await this.drive.updateMetadata(existingId, { appProperties });
+      return;
+    }
+    await this.drive.uploadFile({ name: DAILY_FILE, parentId: this.folderId, data: enc(copy), mimeType: 'application/json', appProperties });
   }
 
   /** Chia sẻ quyền xem thư mục sổ (giám đốc). */
