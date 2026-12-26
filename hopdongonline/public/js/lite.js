@@ -115,7 +115,7 @@ function gisRequest(prompt) {
       new Promise((resolve, reject) => {
         const client = google.accounts.oauth2.initTokenClient({
           client_id: liteClientId(),
-          scope: 'https://www.googleapis.com/auth/drive.file',
+          scope: 'https://www.googleapis.com/auth/drive',
           prompt,
           callback: (r) => (r && r.access_token ? resolve(r) : reject(new Error((r && (r.error_description || r.error)) || 'Google từ chối cấp quyền.'))),
           error_callback: (e) =>

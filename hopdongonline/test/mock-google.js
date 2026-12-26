@@ -97,7 +97,7 @@ function start(port) {
         if (!form.get('client_id').endsWith('.apps.googleusercontent.com') || form.get('client_secret') !== 'secret-dung') return json(401, { error: 'invalid_client' });
         if (form.get('grant_type') === 'authorization_code') {
           if (!codes.delete(form.get('code'))) return json(400, { error: 'invalid_grant' });
-          return json(200, { access_token: `at_${seq}`, expires_in: 3600, refresh_token: 'rt_good', scope: 'https://www.googleapis.com/auth/drive.file', token_type: 'Bearer' });
+          return json(200, { access_token: `at_${seq}`, expires_in: 3600, refresh_token: 'rt_good', scope: 'https://www.googleapis.com/auth/drive', token_type: 'Bearer' });
         }
         if (state.failRefresh || form.get('refresh_token') !== 'rt_good') return json(400, { error: 'invalid_grant' });
         return json(200, { access_token: `at_${seq}`, expires_in: 3600 });

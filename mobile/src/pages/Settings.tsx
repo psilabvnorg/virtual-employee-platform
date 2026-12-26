@@ -136,7 +136,7 @@ export default function Settings() {
   async function handleDeleteAccount() {
     logout();
     storeRoot(null);
-    for (const k of [SHEETS_KEY, 'doc-vault-google-user', 'doc-vault-lang', 'doc-vault-tags-config', 'doc-vault-tags-pending', 'last-category', 'doc-vault-onboarded']) {
+    for (const k of [SHEETS_KEY, 'doc-vault-google-user', 'doc-vault-google-user-v2', 'doc-vault-lang', 'doc-vault-tags-config', 'doc-vault-tags-pending', 'last-category', 'doc-vault-onboarded']) {
       localStorage.removeItem(k);
     }
     try {
